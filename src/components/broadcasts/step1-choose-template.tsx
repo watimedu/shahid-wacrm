@@ -18,15 +18,23 @@ interface Step1Props {
   onSelect: (template: MessageTemplate) => void;
   onNext: () => void;
   onBack: () => void;
+  initialTemplates?: MessageTemplate[];
 }
 
-export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack }: Step1Props) {
+export function Step1ChooseTemplate({
+  selectedTemplate,
+  onSelect,
+  onNext,
+  onBack,
+  initialTemplates,
+}: Step1Props) {
   const t = useTranslations('Broadcasts.wizard');
-  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [fetchedTemplates, setFetchedTemplates] = useState<MessageTemplate[]>([]);
+  const [fetchedLoading, setFetchedLoading] = useState(initialTemplates === undefined);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialTemplates !== undefined) return;
     async function fetchTemplates() {
       try {
         const supabase = createClient();
@@ -40,16 +48,20 @@ export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack
           .order('created_at', { ascending: false });
 
         if (fetchError) throw fetchError;
-        setTemplates(data ?? []);
+        setFetchedTemplates(data ?? []);
       } catch (err) {
         setError(err instanceof Error ? err.message : t('chooseTemplate.errorLoad'));
       } finally {
-        setLoading(false);
+        setFetchedLoading(false);
       }
     }
 
     fetchTemplates();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch once unless initialTemplates is absent
+  }, [initialTemplates]);
+
+  const templates = initialTemplates ?? fetchedTemplates;
+  const loading = initialTemplates === undefined && fetchedLoading;
 
   if (loading) {
     return (

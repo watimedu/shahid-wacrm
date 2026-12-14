@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Activity, Briefcase, ChevronDown, Loader2, MessageSquare, Pause, Play, Radio, RefreshCw, Trash2, UserPlus, XCircle, Zap } from 'lucide-react';
+import { Activity, Briefcase, ChevronDown, FileEdit, Loader2, MessageSquare, Pause, Play, Radio, RefreshCw, Trash2, UserPlus, XCircle, Zap } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { Badge } from '@/components/ui/badge';
+import { ChangeTemplateDialog } from '@/components/broadcasts/change-template-dialog';
 import { DeliveryQueueTabs, type ClientDeliveryQueue } from '@/components/broadcasts/delivery-queue-tabs';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -220,6 +221,7 @@ export function BroadcastsOverview({
     openOnly, refreshMs: BROADCAST_REFRESH_MS,
   });
   const [failuresFor, setFailuresFor] = useState<AdminBroadcast | null>(null);
+  const [templateFor, setTemplateFor] = useState<AdminBroadcast | null>(null);
   const [confirmation, setConfirmation] = useState<{ broadcast: AdminBroadcast; action: 'cancel' | 'delete' } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -351,6 +353,14 @@ export function BroadcastsOverview({
                             {b.status === 'paused' && (
                               <DropdownMenuItem onClick={() => void runAction(b, 'resume')}><Play />{controls('resume')}</DropdownMenuItem>
                             )}
+                            {(b.status === 'scheduled' || b.status === 'paused' || b.status === 'sending') && (
+                              <DropdownMenuItem onClick={() => setTemplateFor(b)}>
+                                <FileEdit />
+                                {b.status === 'sending'
+                                  ? tb('detail.pauseAndChangeTemplate')
+                                  : tb('detail.changeTemplate')}
+                              </DropdownMenuItem>
+                            )}
                             {(b.status === 'sending' || b.status === 'paused') && (
                               <>
                                 <DropdownMenuItem onClick={() => setConfirmation({ broadcast: b, action: 'cancel' })}><XCircle />{controls('cancel')}</DropdownMenuItem>
@@ -373,6 +383,19 @@ export function BroadcastsOverview({
       </Card>
       <p className="text-xs text-muted-foreground">{t('costHint')}</p>
       <FailuresDialog broadcast={failuresFor} onClose={() => setFailuresFor(null)} />
+      {templateFor && (
+        <ChangeTemplateDialog
+          mode="admin"
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setTemplateFor(null);
+          }}
+          broadcastId={templateFor.id}
+          broadcastStatus={templateFor.status}
+          pendingCount={Math.max(0, templateFor.recipients - templateFor.sent - templateFor.failed)}
+          onSaved={load}
+        />
+      )}
       <Dialog open={confirmation !== null} onOpenChange={(open) => !open && !busyId && setConfirmation(null)}>
         {confirmation && (
           <DialogContent showCloseButton={!busyId}>

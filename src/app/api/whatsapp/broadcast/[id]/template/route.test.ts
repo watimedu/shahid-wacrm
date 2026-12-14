@@ -4,7 +4,7 @@ const BROADCAST_ID = '11111111-1111-4111-8111-111111111111';
 const ACCOUNT_ID = '22222222-2222-4222-8222-222222222222';
 
 const h = vi.hoisted(() => ({
-  requireRole: vi.fn(),
+  requirePlatformAdmin: vi.fn(),
   resolveTemplateRow: vi.fn(),
   broadcastRow: { data: null as Record<string, unknown> | null, error: null as unknown },
   rpcResult: { data: 'paused' as unknown, error: null as unknown },
@@ -15,19 +15,6 @@ const h = vi.hoisted(() => ({
   recipientUpdates: [] as { template_params: unknown; ids?: string[] }[],
   broadcastUpdates: [] as Record<string, unknown>[],
 }));
-
-function makeSupabaseMock() {
-  return {
-    from: () => {
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        maybeSingle: async () => h.broadcastRow,
-      };
-      return chain;
-    },
-  };
-}
 
 function makeAdminMock() {
   return {
@@ -83,18 +70,24 @@ function makeAdminMock() {
         return chain;
       }
       if (table === 'broadcasts') {
+        let isSelect = false;
         let updatePayload: Record<string, unknown> = {};
         const chain = {
+          select: () => {
+            if (Object.keys(updatePayload).length === 0) isSelect = true;
+            return chain;
+          },
           update: (payload: Record<string, unknown>) => {
+            isSelect = false;
             updatePayload = payload;
             h.broadcastUpdates.push(payload);
             return chain;
           },
           eq: () => chain,
           in: () => chain,
-          select: () => chain,
-          maybeSingle: async () =>
-            h.updatedBroadcast.data
+          maybeSingle: async () => {
+            if (isSelect) return h.broadcastRow;
+            return h.updatedBroadcast.data
               ? h.updatedBroadcast
               : {
                   data: {
@@ -104,7 +97,8 @@ function makeAdminMock() {
                     template_language: updatePayload.template_language,
                   },
                   error: null,
-                },
+                };
+          },
         };
         return chain;
       }
@@ -113,20 +107,22 @@ function makeAdminMock() {
   };
 }
 
-vi.mock('@/lib/auth/account', () => ({
-  requireRole: h.requireRole,
-  toErrorResponse: (err: unknown) =>
-    new Response(JSON.stringify({ error: String(err) }), { status: 500 }),
-}));
+vi.mock('@/lib/auth/account', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/auth/account')>();
+  return {
+    ...actual,
+  };
+});
 
-vi.mock('@/lib/supabase/admin', () => ({
-  supabaseServiceRole: () => makeAdminMock(),
+vi.mock('@/lib/auth/platform-admin', () => ({
+  requirePlatformAdmin: h.requirePlatformAdmin,
 }));
 
 vi.mock('@/lib/whatsapp/template-body', () => ({
   resolveTemplateRow: h.resolveTemplateRow,
 }));
 
+import { ForbiddenError } from '@/lib/auth/account';
 import { POST } from './route';
 
 function makeRequest(body: unknown) {
@@ -138,9 +134,9 @@ function makeRequest(body: unknown) {
 }
 
 beforeEach(() => {
-  h.requireRole.mockReset().mockResolvedValue({
-    supabase: makeSupabaseMock(),
-    accountId: ACCOUNT_ID,
+  h.requirePlatformAdmin.mockReset().mockResolvedValue({
+    userId: 'admin-user-1',
+    admin: makeAdminMock(),
   });
   h.resolveTemplateRow.mockReset().mockResolvedValue({
     malformed: false,
@@ -154,7 +150,10 @@ beforeEach(() => {
       header_type: null,
     },
   });
-  h.broadcastRow = { data: { id: BROADCAST_ID, status: 'scheduled' }, error: null };
+  h.broadcastRow = {
+    data: { id: BROADCAST_ID, account_id: ACCOUNT_ID, status: 'scheduled' },
+    error: null,
+  };
   h.rpcResult = { data: 'paused', error: null };
   h.pendingRecipients = [
     { id: 'rec-1', contact_id: 'c-1' },
@@ -171,6 +170,19 @@ beforeEach(() => {
 });
 
 describe('POST /api/whatsapp/broadcast/[id]/template', () => {
+  it('rejects non-platform-admin users with 403', async () => {
+    h.requirePlatformAdmin.mockRejectedValueOnce(new ForbiddenError('Platform admin only'));
+    const res = await POST(
+      makeRequest({
+        templateName: 'new_template',
+        variables: { '1': { type: 'static', value: 'Student' } },
+      }),
+      { params: Promise.resolve({ id: BROADCAST_ID }) },
+    );
+
+    expect(res.status).toBe(403);
+  });
+
   it('updates template and recomputes pending recipient params for a scheduled broadcast', async () => {
     const res = await POST(
       makeRequest({
@@ -200,7 +212,10 @@ describe('POST /api/whatsapp/broadcast/[id]/template', () => {
   });
 
   it('pauses a sending broadcast first when pauseFirst=true', async () => {
-    h.broadcastRow = { data: { id: BROADCAST_ID, status: 'sending' }, error: null };
+    h.broadcastRow = {
+      data: { id: BROADCAST_ID, account_id: ACCOUNT_ID, status: 'sending' },
+      error: null,
+    };
 
     const res = await POST(
       makeRequest({
@@ -217,7 +232,10 @@ describe('POST /api/whatsapp/broadcast/[id]/template', () => {
   });
 
   it('rejects changing template on a sending broadcast without pauseFirst', async () => {
-    h.broadcastRow = { data: { id: BROADCAST_ID, status: 'sending' }, error: null };
+    h.broadcastRow = {
+      data: { id: BROADCAST_ID, account_id: ACCOUNT_ID, status: 'sending' },
+      error: null,
+    };
 
     const res = await POST(
       makeRequest({

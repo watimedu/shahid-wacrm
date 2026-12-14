@@ -186,7 +186,7 @@ export default function BroadcastDetailPage() {
   const tQueue = useTranslations('Broadcasts.queue');
   const format = useFormatter();
   const broadcastId = params.id as string;
-  const { canSendMessages } = useAuth();
+  const { canSendMessages, isPlatformAdmin } = useAuth();
 
   const [broadcast, setBroadcast] = useState<Broadcast | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
@@ -468,7 +468,7 @@ export default function BroadcastDetailPage() {
   const status = getBroadcastStatus(broadcast.status);
   const canControlDelivery = broadcast.status === 'sending' || paused;
   const canChangeTemplate =
-    canSendMessages &&
+    isPlatformAdmin &&
     (broadcast.status === 'scheduled' || paused || broadcast.status === 'sending') &&
     recipients.some((r) => r.status === 'pending');
   const actionBusy = controlBusy !== null || resumingScope !== null || scheduleBusy !== null;

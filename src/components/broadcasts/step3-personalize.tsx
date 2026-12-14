@@ -34,6 +34,9 @@ interface Step3Props {
   onBack: () => void;
   nextLabel?: string;
   isSubmitting?: boolean;
+  initialCustomFields?: CustomField[];
+  initialSampleContact?: Contact | null;
+  initialSampleCustomValues?: Record<string, string>;
 }
 
 const MEDIA_HEADER_TYPES = ['image', 'video', 'document'] as const;
@@ -80,19 +83,27 @@ export function Step3Personalize({
   onBack,
   nextLabel,
   isSubmitting = false,
+  initialCustomFields,
+  initialSampleContact,
+  initialSampleCustomValues,
 }: Step3Props) {
   const t = useTranslations('Broadcasts.wizard');
-  const [customFields, setCustomFields] = useState<CustomField[]>([]);
-  const [loadingFields, setLoadingFields] = useState(true);
-  const [firstContact, setFirstContact] = useState<Contact | null>(null);
-  const [firstContactCustomValues, setFirstContactCustomValues] = useState<
-    Map<string, string>
-  >(new Map());
-  const [loadingPreview, setLoadingPreview] = useState(true);
+  const [fetchedCustomFields, setFetchedCustomFields] = useState<CustomField[]>([]);
+  const [fetchedLoadingFields, setFetchedLoadingFields] = useState(
+    initialCustomFields === undefined,
+  );
+  const [fetchedFirstContact, setFetchedFirstContact] = useState<Contact | null>(null);
+  const [fetchedCustomValues, setFetchedCustomValues] = useState<Map<string, string>>(
+    new Map(),
+  );
+  const [fetchedLoadingPreview, setFetchedLoadingPreview] = useState(
+    initialCustomFields === undefined,
+  );
 
   // Load user's custom fields + a representative contact for the
   // live preview. Fall back to sample data if no contacts exist yet.
   useEffect(() => {
+    if (initialCustomFields !== undefined) return;
     let cancelled = false;
     (async () => {
       const supabase = createClient();
@@ -107,11 +118,11 @@ export function Step3Personalize({
       ]);
       if (cancelled) return;
 
-      setCustomFields(fieldsRes.data ?? []);
-      setLoadingFields(false);
+      setFetchedCustomFields(fieldsRes.data ?? []);
+      setFetchedLoadingFields(false);
 
       const contact = contactRes.data ?? null;
-      setFirstContact(contact);
+      setFetchedFirstContact(contact);
 
       if (contact) {
         const { data: customVals } = await supabase
@@ -123,15 +134,28 @@ export function Step3Personalize({
           for (const row of customVals ?? []) {
             map.set(row.custom_field_id, row.value ?? '');
           }
-          setFirstContactCustomValues(map);
+          setFetchedCustomValues(map);
         }
       }
-      setLoadingPreview(false);
+      setFetchedLoadingPreview(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialCustomFields]);
+
+  const customFields = initialCustomFields ?? fetchedCustomFields;
+  const loadingFields = initialCustomFields === undefined && fetchedLoadingFields;
+  const firstContact =
+    initialCustomFields !== undefined ? (initialSampleContact ?? null) : fetchedFirstContact;
+  const firstContactCustomValues = useMemo(
+    () =>
+      initialCustomFields !== undefined
+        ? new Map(Object.entries(initialSampleCustomValues ?? {}))
+        : fetchedCustomValues,
+    [initialCustomFields, initialSampleCustomValues, fetchedCustomValues],
+  );
+  const loadingPreview = initialCustomFields === undefined && fetchedLoadingPreview;
 
   const placeholders = useMemo(() => {
     const matches = template.body_text.match(/\{\{(\d+)\}\}/g);
