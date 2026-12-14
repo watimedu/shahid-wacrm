@@ -81,6 +81,15 @@ BEGIN
     RAISE EXCEPTION 'Worker should see a newly available slot immediately: %', plan;
   END IF;
 
+  INSERT INTO public.whatsapp_broadcast_account_limits (account_id, crm_ceiling, daily_message_limit)
+  VALUES (college_id, 5000, 2);
+  plan := public.get_broadcast_worker_plan(2);
+  IF (plan->>'nextWorkAt')::TIMESTAMPTZ IS DISTINCT FROM now_at + INTERVAL '1 hour'
+    OR plan->'broadcastIds' IS DISTINCT FROM '[]'::JSONB
+    OR (plan->'blockedQuotas'->0->>'used')::INTEGER IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'The account quota should count each message to a repeated phone: %', plan;
+  END IF;
+
   UPDATE public.broadcasts SET status = 'paused' WHERE id = campaign_id;
   plan := public.get_broadcast_worker_plan(2);
   IF plan->>'wakeAt' IS NOT NULL OR plan->'broadcastIds' IS DISTINCT FROM '[]'::JSONB THEN
