@@ -1243,7 +1243,16 @@
       "toastRescheduled": "발송 시간이 {time}(으)로 변경되었습니다",
       "toastScheduleSendNow": "발송을 시작했습니다",
       "toastScheduleCancelled": "예약이 취소되었습니다. 캠페인이 다시 초안이 되었습니다.",
-      "toastScheduleFailed": "예약을 업데이트하지 못했습니다: {error}"
+      "toastScheduleFailed": "예약을 업데이트하지 못했습니다: {error}",
+      "changeTemplate": "템플릿 변경",
+      "pauseAndChangeTemplate": "일시 중지 후 템플릿 변경",
+      "changeTemplateTitle": "브로드캐스트 템플릿 변경",
+      "changeTemplateDesc": "남은 대기 수신자 {count, number}명에게 사용할 승인된 템플릿을 선택하세요. 이미 발송된 메시지는 유지됩니다.",
+      "changeTemplatePauseNotice": "이 캠페인은 현재 발송 중입니다. 새 템플릿을 저장하면 남은 수신자에게 새 템플릿이 적용되도록 먼저 발송이 일시 중지됩니다.",
+      "changeTemplateSave": "템플릿 저장",
+      "toastTemplateChanged": "남은 수신자의 템플릿이 업데이트되었습니다.",
+      "toastTemplateChangedPaused": "발송이 일시 중지되고 템플릿이 업데이트되었습니다. 준비되면 발송을 재개하세요.",
+      "changeTemplateFailed": "템플릿을 변경하지 못했습니다: {error}"
     },
     "new": {
       "title": "새 브로드캐스트",

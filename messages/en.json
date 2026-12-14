@@ -1243,7 +1243,16 @@
       "toastRescheduled": "Send time changed to {time}",
       "toastScheduleSendNow": "Sending started",
       "toastScheduleCancelled": "Schedule cancelled. The campaign is a draft again.",
-      "toastScheduleFailed": "Could not update the schedule: {error}"
+      "toastScheduleFailed": "Could not update the schedule: {error}",
+      "changeTemplate": "Change template",
+      "pauseAndChangeTemplate": "Pause & change template",
+      "changeTemplateTitle": "Change broadcast template",
+      "changeTemplateDesc": "Pick an approved template for the {count, number} remaining pending {count, plural, =1 {recipient} other {recipients}}. Already sent messages are kept.",
+      "changeTemplatePauseNotice": "This campaign is currently sending. Saving the new template will pause delivery first so remaining recipients receive the updated template.",
+      "changeTemplateSave": "Save template",
+      "toastTemplateChanged": "Template updated for the remaining recipients.",
+      "toastTemplateChangedPaused": "Sending paused and template updated. Resume sending when ready.",
+      "changeTemplateFailed": "Could not change template: {error}"
     },
     "new": {
       "title": "New Broadcast",

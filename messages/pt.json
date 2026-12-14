@@ -1243,7 +1243,16 @@
       "toastRescheduled": "Horário de envio alterado para {time}",
       "toastScheduleSendNow": "Envio iniciado",
       "toastScheduleCancelled": "Agendamento cancelado. A campanha voltou a ser um rascunho.",
-      "toastScheduleFailed": "Não foi possível atualizar o agendamento: {error}"
+      "toastScheduleFailed": "Não foi possível atualizar o agendamento: {error}",
+      "changeTemplate": "Alterar modelo",
+      "pauseAndChangeTemplate": "Pausar e alterar modelo",
+      "changeTemplateTitle": "Alterar modelo do disparo",
+      "changeTemplateDesc": "Escolha um modelo aprovado para os {count, number} {count, plural, =1 {destinatário pendente} other {destinatários pendentes}}. As mensagens já enviadas serão mantidas.",
+      "changeTemplatePauseNotice": "Esta campanha está sendo enviada agora. Salvar o novo modelo pausará o envio primeiro para que os destinatários restantes recebam o modelo atualizado.",
+      "changeTemplateSave": "Salvar modelo",
+      "toastTemplateChanged": "Modelo atualizado para os destinatários restantes.",
+      "toastTemplateChangedPaused": "Envio pausado e modelo atualizado. Retome o envio quando estiver pronto.",
+      "changeTemplateFailed": "Não foi possível alterar o modelo: {error}"
     },
     "new": {
       "title": "Novo disparo",

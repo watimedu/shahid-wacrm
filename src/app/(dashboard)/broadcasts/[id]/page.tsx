@@ -37,9 +37,11 @@ import {
   RotateCcw,
   Clock,
   XCircle,
+  FileEdit,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { SCHEDULE_MIN_LEAD_MS, checkScheduledAt } from '@/lib/broadcast-schedule';
+import { ChangeTemplateDialog } from '@/components/broadcasts/change-template-dialog';
 import { QueueMonitor, type QueueStatus } from '@/components/broadcasts/queue-monitor';
 import { WORKER_WAKE_LEAD_MS } from '@/lib/whatsapp/queue-schedule';
 import { useAuth } from '@/hooks/use-auth';
@@ -203,6 +205,7 @@ export default function BroadcastDetailPage() {
   // editor (null when closed).
   const [scheduleBusy, setScheduleBusy] = useState<'reschedule' | 'send_now' | 'cancel' | null>(null);
   const [rescheduleValue, setRescheduleValue] = useState<string | null>(null);
+  const [changeTemplateOpen, setChangeTemplateOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -464,6 +467,10 @@ export default function BroadcastDetailPage() {
 
   const status = getBroadcastStatus(broadcast.status);
   const canControlDelivery = broadcast.status === 'sending' || paused;
+  const canChangeTemplate =
+    canSendMessages &&
+    (broadcast.status === 'scheduled' || paused || broadcast.status === 'sending') &&
+    recipients.some((r) => r.status === 'pending');
   const actionBusy = controlBusy !== null || resumingScope !== null || scheduleBusy !== null;
 
   const pendingCount = recipients.filter((r) => r.status === 'pending').length;
@@ -588,6 +595,13 @@ export default function BroadcastDetailPage() {
                       : paused ? <PlayCircle className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                     {paused ? tControl('resume') : tControl('pause')}
                   </Button>
+                  {canChangeTemplate && (
+                    <Button variant="outline" size="sm" disabled={actionBusy}
+                      onClick={() => setChangeTemplateOpen(true)}>
+                      <FileEdit className="h-3.5 w-3.5" />
+                      {paused ? t('changeTemplate') : t('pauseAndChangeTemplate')}
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" disabled={actionBusy} onClick={() => setConfirmAction('cancel')}>
                     <XCircle className="h-3.5 w-3.5" />
                     {tControl('cancel')}
@@ -666,6 +680,18 @@ export default function BroadcastDetailPage() {
                 <Clock className="h-3.5 w-3.5" />
                 {t('scheduleChange')}
               </Button>
+              {canChangeTemplate && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setChangeTemplateOpen(true)}
+                  disabled={scheduleBusy !== null}
+                  className="border-border text-muted-foreground hover:bg-muted"
+                >
+                  <FileEdit className="h-3.5 w-3.5" />
+                  {t('changeTemplate')}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -999,6 +1025,15 @@ export default function BroadcastDetailPage() {
           </div>
         )}
       </div>
+
+      <ChangeTemplateDialog
+        open={changeTemplateOpen}
+        onOpenChange={setChangeTemplateOpen}
+        broadcastId={broadcastId}
+        broadcastStatus={broadcast.status}
+        pendingCount={pendingCount}
+        onSaved={fetchData}
+      />
     </div>
   );
 }

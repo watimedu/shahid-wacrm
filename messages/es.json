@@ -1243,7 +1243,16 @@
       "toastRescheduled": "Hora de envío cambiada al {time}",
       "toastScheduleSendNow": "Envío iniciado",
       "toastScheduleCancelled": "Programación cancelada. La campaña vuelve a ser un borrador.",
-      "toastScheduleFailed": "No se pudo actualizar la programación: {error}"
+      "toastScheduleFailed": "No se pudo actualizar la programación: {error}",
+      "changeTemplate": "Cambiar plantilla",
+      "pauseAndChangeTemplate": "Pausar y cambiar plantilla",
+      "changeTemplateTitle": "Cambiar plantilla de difusión",
+      "changeTemplateDesc": "Elige una plantilla aprobada para los {count, number} {count, plural, =1 {destinatario pendiente} other {destinatarios pendientes}}. Los mensajes ya enviados se conservan.",
+      "changeTemplatePauseNotice": "Esta campaña se está enviando ahora. Al guardar la nueva plantilla se pausará el envío primero para que los destinatarios restantes reciban la plantilla actualizada.",
+      "changeTemplateSave": "Guardar plantilla",
+      "toastTemplateChanged": "Plantilla actualizada para los destinatarios restantes.",
+      "toastTemplateChangedPaused": "Envío pausado y plantilla actualizada. Reanuda el envío cuando estés listo.",
+      "changeTemplateFailed": "No se pudo cambiar la plantilla: {error}"
     },
     "new": {
       "title": "Nueva difusión",

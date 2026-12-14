@@ -32,6 +32,8 @@ interface Step3Props {
   onHeaderMediaUrlChange: (url: string) => void;
   onNext: () => void;
   onBack: () => void;
+  nextLabel?: string;
+  isSubmitting?: boolean;
 }
 
 const MEDIA_HEADER_TYPES = ['image', 'video', 'document'] as const;
@@ -76,6 +78,8 @@ export function Step3Personalize({
   onHeaderMediaUrlChange,
   onNext,
   onBack,
+  nextLabel,
+  isSubmitting = false,
 }: Step3Props) {
   const t = useTranslations('Broadcasts.wizard');
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -447,6 +451,7 @@ export function Step3Personalize({
         <Button
           variant="outline"
           onClick={onBack}
+          disabled={isSubmitting}
           className="border-border text-muted-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -454,11 +459,12 @@ export function Step3Personalize({
         </Button>
         <Button
           onClick={onNext}
-          disabled={unmappedKeys.length > 0 || headerMediaError !== null}
+          disabled={isSubmitting || unmappedKeys.length > 0 || headerMediaError !== null}
           className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
-          {t('next')}
-          <ArrowRight className="h-4 w-4" />
+          {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {nextLabel ?? t('next')}
+          {!isSubmitting && <ArrowRight className="h-4 w-4" />}
         </Button>
       </div>
     </div>
