@@ -107,7 +107,12 @@ function fakeDb(tables: Record<string, Row[]>, optimizedSends = true) {
         return { maybeSingle: async () => ({ data: null, error: null }) };
       }
       Object.assign(sender, { lease_token: args.p_token, locked_until: args.p_locked_until });
-      return { maybeSingle: async () => ({ data: { rate_limit_count: sender.rate_limit_count }, error: null }) };
+      return {
+        maybeSingle: async () => ({
+          data: { rate_limit_count: sender.rate_limit_count, next_send_at: sender.next_send_at ?? null },
+          error: null,
+        }),
+      };
     },
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
@@ -590,5 +595,55 @@ describe('runQueueTick', () => {
     const { results } = await runQueueTick(db, T0 + 50_000, { send, sleep, now });
     expect(results.map((r) => r.broadcastId)).toEqual(['b1']);
     expect(tables.broadcasts[0].status).toBe('sent');
+  });
+
+  it('enforces randomized 30-60s delay between messages and carries next_send_at across ticks', async () => {
+    const { db, tables } = world({ recipients: [{}, {}, {}] });
+    tables.accounts = [{
+      id: 'acc',
+      status: 'active',
+      sending_paused: false,
+      message_delay_min_seconds: 30,
+      message_delay_max_seconds: 60,
+    }];
+    const sendTimes: number[] = [];
+    const send = vi.fn(async () => {
+      sendTimes.push(clock);
+      return { messageId: `w-${sendTimes.length}` };
+    });
+    // Roll = 0.5 -> 45s random delay inside [30s, 60s].
+    // Tick 1 at T0 (deadline T0+50s): sends #1 at T0, waits 45s, sends #2 at T0+45s,
+    // then stops cleanly and saves next_send_at = T0+90s because T0+90s > T0+50s.
+    const tick1 = await drainBroadcast(db, 'b1', T0 + 50_000, {
+      send,
+      sleep,
+      now,
+      random: () => 0.5,
+    });
+    expect(tick1).toMatchObject({ sent: 2, remaining: 1, finished: false });
+    expect(sendTimes).toEqual([T0, T0 + 45_000]);
+    expect(tables.broadcast_queue_senders[0].next_send_at).toBe(new Date(T0 + 90_000).toISOString());
+
+    // Early nudge at T0+60s with short 20s deadline cannot bypass next_send_at (T0+90s).
+    clock = T0 + 60_000;
+    const early = await drainBroadcast(db, 'b1', T0 + 80_000, {
+      send,
+      sleep,
+      now,
+      random: () => 0.5,
+    });
+    expect(early).toMatchObject({ skipped: 'sender_unavailable', sent: 0 });
+    expect(tables.broadcast_queue_senders[0].next_send_at).toBe(new Date(T0 + 90_000).toISOString());
+
+    // Next minute cron tick at T0+60s with normal 50s deadline (T0+110s >= T0+90s):
+    // sleeps the remaining 30s until T0+90s and sends #3 at T0+90s.
+    const tick2 = await drainBroadcast(db, 'b1', T0 + 110_000, {
+      send,
+      sleep,
+      now,
+      random: () => 0.5,
+    });
+    expect(tick2).toMatchObject({ sent: 1, remaining: 0, finished: true });
+    expect(sendTimes).toEqual([T0, T0 + 45_000, T0 + 90_000]);
   });
 });

@@ -12,7 +12,14 @@ const day = new Intl.DateTimeFormat('sv-SE', {
 
 export interface ForecastInputs {
   observedAt: string;
-  campaigns: { accountId: string; id: string; sendingNow: number; pending: number }[];
+  campaigns: {
+    accountId: string;
+    id: string;
+    delayMinSeconds?: number;
+    delayMaxSeconds?: number;
+    sendingNow: number;
+    pending: number;
+  }[];
   entries: { campaignId: string; portfolioId: string; readyAt: string; count: number }[];
   portfolios: { id: string; cap: number; expiries: string[] }[];
 }
@@ -52,6 +59,18 @@ export function estimateDeliveryPlans(inputs: ForecastInputs, spacing: number, p
     });
   }
 
+  const campaignSpacing = new Map<string, number>();
+  for (const campaign of inputs.campaigns) {
+    if (
+      typeof campaign.delayMinSeconds === 'number' &&
+      typeof campaign.delayMaxSeconds === 'number' &&
+      campaign.delayMaxSeconds > 0
+    ) {
+      const avgMs = ((campaign.delayMinSeconds + campaign.delayMaxSeconds) / 2) * 1000;
+      campaignSpacing.set(campaign.id, Math.max(spacing, avgMs));
+    }
+  }
+
   let availableAt = Math.ceil(Date.parse(inputs.observedAt) / 60_000) * 60_000;
   for (let i = 0; i < ESTIMATE_LIMIT; i++) {
     let selected: PortfolioQueue | undefined;
@@ -79,7 +98,7 @@ export function estimateDeliveryPlans(inputs: ForecastInputs, spacing: number, p
     selected.projected.push(sendAt + ROLLING_WINDOW);
     entry.count--;
     if (entry.count === 0) selected.nextEntry++;
-    availableAt = sendAt + spacing;
+    availableAt = sendAt + (campaignSpacing.get(entry.campaignId) ?? spacing);
   }
   return plans;
 }

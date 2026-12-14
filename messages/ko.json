@@ -3447,6 +3447,18 @@
     "sectionQuotaTitle": "WhatsApp health & 24h quota",
     "sectionControlsTitle": "Sending controls & billing",
     "sendingAllowedBadge": "Sending active",
-    "remainingQuota": "{remaining} left today"
+    "remainingQuota": "{remaining} left today",
+    "sectionDelayTitle": "Delay between messages",
+    "delayRangeRandom": "{min} – {max} random",
+    "delayRangeFixed": "{value} fixed",
+    "delayOff": "Off (1.2s fast)",
+    "delayPresetDefault": "30s – 60s (Default)",
+    "delayMinLabel": "Min",
+    "delayMaxLabel": "Max",
+    "delayUnitSeconds": "Seconds",
+    "delayUnitMinutes": "Minutes",
+    "delaySaved": "Message delay saved",
+    "delayInvalid": "Min must be less than or equal to Max (0 to 60 min).",
+    "delayHint": "Waits a random interval between Min and Max after each broadcast message so your WhatsApp number quality stays high."
   }
 }

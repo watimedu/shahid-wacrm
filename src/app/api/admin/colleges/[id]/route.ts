@@ -76,6 +76,24 @@ export async function PATCH(
       }
     }
 
+    if (
+      (parsed.value.message_delay_min_seconds !== undefined) !==
+      (parsed.value.message_delay_max_seconds !== undefined)
+    ) {
+      const { data: current } = await admin
+        .from("accounts")
+        .select("message_delay_min_seconds, message_delay_max_seconds")
+        .eq("id", id)
+        .maybeSingle();
+      if (current) {
+        const effMin = parsed.value.message_delay_min_seconds ?? current.message_delay_min_seconds ?? 30;
+        const effMax = parsed.value.message_delay_max_seconds ?? current.message_delay_max_seconds ?? 60;
+        if (effMin > effMax) {
+          return NextResponse.json({ error: t("invalidField", { field: "messageDelayMaxSeconds" }) }, { status: 400 });
+        }
+      }
+    }
+
     const { data, error } = await admin
       .from("accounts")
       .update(parsed.value)
@@ -115,6 +133,10 @@ export async function PATCH(
         dailyMessageCap: data.daily_message_cap ?? null,
         sendingPaused: Boolean(data.sending_paused),
         sendingPauseReason: data.sending_pause_reason ?? null,
+        messageDelayMinSeconds:
+          typeof data.message_delay_min_seconds === "number" ? data.message_delay_min_seconds : 30,
+        messageDelayMaxSeconds:
+          typeof data.message_delay_max_seconds === "number" ? data.message_delay_max_seconds : 60,
       },
     });
   } catch (err) {

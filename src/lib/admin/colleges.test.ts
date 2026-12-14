@@ -78,6 +78,39 @@ describe('validateCollegeUpdate', () => {
       field: 'sendingPauseReason',
     });
   });
+
+  it('validates messageDelayMinSeconds and messageDelayMaxSeconds', () => {
+    expect(
+      validateCollegeUpdate({ messageDelayMinSeconds: 30, messageDelayMaxSeconds: 60 }),
+    ).toEqual({
+      ok: true,
+      value: { message_delay_min_seconds: 30, message_delay_max_seconds: 60 },
+    });
+    expect(
+      validateCollegeUpdate({ messageDelayMinSeconds: '45', messageDelayMaxSeconds: '45' }),
+    ).toEqual({
+      ok: true,
+      value: { message_delay_min_seconds: 45, message_delay_max_seconds: 45 },
+    });
+    expect(
+      validateCollegeUpdate({ messageDelayMinSeconds: 90, messageDelayMaxSeconds: 60 }),
+    ).toEqual({
+      ok: false,
+      field: 'messageDelayMaxSeconds',
+    });
+    expect(
+      validateCollegeUpdate({ messageDelayMinSeconds: -1, messageDelayMaxSeconds: 60 }),
+    ).toEqual({
+      ok: false,
+      field: 'messageDelayMinSeconds',
+    });
+    expect(
+      validateCollegeUpdate({ messageDelayMinSeconds: 0, messageDelayMaxSeconds: 3601 }),
+    ).toEqual({
+      ok: false,
+      field: 'messageDelayMaxSeconds',
+    });
+  });
 });
 
 describe('normalizeCollegeStatus', () => {

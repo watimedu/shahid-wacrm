@@ -71,6 +71,8 @@ interface AccountRow {
   daily_message_cap?: number | null;
   sending_paused?: boolean | null;
   sending_pause_reason?: string | null;
+  message_delay_min_seconds?: number | null;
+  message_delay_max_seconds?: number | null;
   deletion_started_at?: string | null;
 }
 
@@ -140,6 +142,10 @@ export async function GET() {
           dailyMessageCap: a.daily_message_cap ?? legacyLimits.get(a.id) ?? null,
           sendingPaused: Boolean(a.sending_paused),
           sendingPauseReason: a.sending_pause_reason ?? null,
+          messageDelayMinSeconds:
+            typeof a.message_delay_min_seconds === "number" ? a.message_delay_min_seconds : 30,
+          messageDelayMaxSeconds:
+            typeof a.message_delay_max_seconds === "number" ? a.message_delay_max_seconds : 60,
           quota,
         };
       }),

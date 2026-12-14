@@ -39,7 +39,10 @@ import {
   isValidE164,
   sanitizePhoneForMeta,
 } from '@/lib/whatsapp/phone-utils';
-import { getAccountSendingControl } from '@/lib/whatsapp/account-sending-control';
+import {
+  getAccountSendingControl,
+  pickRandomDelayMs,
+} from '@/lib/whatsapp/account-sending-control';
 import { getDailyMessageCap } from '@/lib/whatsapp/broadcast-daily-cap';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import { ensureTemplateHeaderMedia } from '@/lib/whatsapp/template-header-media';
@@ -114,6 +117,7 @@ export interface QueueDeps {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   batchSize?: number;
+  random?: () => number;
 }
 
 export interface DrainResult {
@@ -171,7 +175,12 @@ async function setLease(db: SupabaseClient, broadcastId: string, value: string |
   if (error) throw new Error(`lease update failed: ${error.message}`);
 }
 
-type SenderUpdate = { cooldown_until: string | null; rate_limit_code: number | null; rate_limit_count: number };
+type SenderUpdate = {
+  cooldown_until?: string | null;
+  rate_limit_code?: number | null;
+  rate_limit_count?: number;
+  next_send_at?: string | null;
+};
 
 async function updateRecipient(db: SupabaseClient, id: string, values: Record<string, unknown>): Promise<boolean> {
   const { data, error } = await db.from('broadcast_recipients')
@@ -306,6 +315,15 @@ export async function drainBroadcast(
     if (!sender) return { ...result, skipped: 'sender_unavailable' };
     senderAccount = broadcast.account_id;
     const rateLimitCount = Number((sender as { rate_limit_count: number }).rate_limit_count);
+    const rawNextSendAt = (sender as { next_send_at?: string | null }).next_send_at ?? null;
+    const persistedNextSendMs = rawNextSendAt ? Date.parse(rawNextSendAt) : 0;
+    if (Number.isFinite(persistedNextSendMs) && persistedNextSendMs > now()) {
+      if (persistedNextSendMs > sendDeadline) {
+        return { ...result, skipped: 'sender_unavailable' };
+      }
+      await sleep(persistedNextSendMs - now());
+      senderUpdate = { next_send_at: null };
+    }
 
     // Crash recovery: rows a dead worker left mid-send.
     const { data: interrupted, error: interruptedError } = await db
@@ -323,6 +341,10 @@ export async function drainBroadcast(
     const messageParams = (broadcast.send_params ?? undefined) as SendTimeParams | undefined;
 
     const pacingMs = Math.ceil(1000 / sendRatePerSecond());
+    const hasCustomDelay =
+      accountControl.delayMinSeconds !== null &&
+      accountControl.delayMaxSeconds !== null &&
+      accountControl.delayMaxSeconds > 0;
     const dailyCap = getDailyMessageCap();
     let lastRenew = now();
     if (now() < sendDeadline) {
@@ -345,7 +367,8 @@ export async function drainBroadcast(
       const readiness = await loadBroadcastReadiness(db, broadcast.account_id,
         [...recipientsById.values()].flatMap((row) => row.contact_id ? [row.contact_id] : []));
       const firstSendPhones = new Set<string>();
-      for (const claim of claimed) {
+      for (let claimIdx = 0; claimIdx < claimed.length; claimIdx++) {
+        const claim = claimed[claimIdx];
         const row = recipientsById.get(claim.id);
         if (!row) continue;
         if (now() >= sendDeadline || isSendingPaused()) break;
@@ -479,12 +502,34 @@ export async function drainBroadcast(
           if (rateLimited) break;
         }
 
-        await sleep(Math.min(pacingMs, Math.max(0, sendDeadline - now())));
+        if (hasCustomDelay) {
+          const delayMs = pickRandomDelayMs(
+            accountControl.delayMinSeconds!,
+            accountControl.delayMaxSeconds!,
+            deps.random,
+          );
+          const effectiveDelayMs = Math.max(pacingMs, delayMs);
+          const nextAllowedMs = now() + effectiveDelayMs;
+          if (nextAllowedMs <= sendDeadline && claimIdx < claimed.length - 1) {
+            await sleep(nextAllowedMs - now());
+            senderUpdate = { ...(senderUpdate ?? {}), next_send_at: null };
+          } else {
+            senderUpdate = { ...(senderUpdate ?? {}), next_send_at: new Date(nextAllowedMs).toISOString() };
+            break;
+          }
+        } else {
+          await sleep(Math.min(pacingMs, Math.max(0, sendDeadline - now())));
+        }
       }
     }
 
-    if (!senderUpdate && rateLimitCount > 0 && result.sent > 0 && result.failed + result.retrying === 0) {
-      senderUpdate = { cooldown_until: null, rate_limit_code: null, rate_limit_count: 0 };
+    if (rateLimitCount > 0 && result.sent > 0 && result.failed + result.retrying === 0) {
+      senderUpdate = {
+        ...(senderUpdate ?? {}),
+        cooldown_until: null,
+        rate_limit_code: null,
+        rate_limit_count: 0,
+      };
     }
 
     const { count, error: countError } = await db

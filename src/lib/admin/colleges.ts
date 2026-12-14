@@ -37,10 +37,26 @@ export interface CollegeUpdate {
   daily_message_cap?: number | null;
   sending_paused?: boolean;
   sending_pause_reason?: string | null;
+  message_delay_min_seconds?: number;
+  message_delay_max_seconds?: number;
 }
 
 const MAX_DAILY_MESSAGE_CAP = 1_000_000;
+const MAX_MESSAGE_DELAY_SECONDS = 3600;
 const MAX_PAUSE_REASON_LEN = 300;
+
+function parseDelaySeconds(raw: unknown): number | null {
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim()
+        ? Number(raw.trim())
+        : NaN;
+  if (!Number.isInteger(num) || num < 0 || num > MAX_MESSAGE_DELAY_SECONDS) {
+    return null;
+  }
+  return num;
+}
 
 /**
  * Validate a PATCH body. `broadcastRatePkr` accepts a number/string
@@ -100,6 +116,23 @@ export function validateCollegeUpdate(body: unknown): ValidationResult<CollegeUp
     } else {
       return { ok: false, field: 'sendingPauseReason' };
     }
+  }
+  if ('messageDelayMinSeconds' in b) {
+    const parsed = parseDelaySeconds(b.messageDelayMinSeconds);
+    if (parsed === null) return { ok: false, field: 'messageDelayMinSeconds' };
+    out.message_delay_min_seconds = parsed;
+  }
+  if ('messageDelayMaxSeconds' in b) {
+    const parsed = parseDelaySeconds(b.messageDelayMaxSeconds);
+    if (parsed === null) return { ok: false, field: 'messageDelayMaxSeconds' };
+    out.message_delay_max_seconds = parsed;
+  }
+  if (
+    out.message_delay_min_seconds !== undefined &&
+    out.message_delay_max_seconds !== undefined &&
+    out.message_delay_min_seconds > out.message_delay_max_seconds
+  ) {
+    return { ok: false, field: 'messageDelayMaxSeconds' };
   }
   if (Object.keys(out).length === 0) return { ok: false, field: 'body' };
   return { ok: true, value: out };

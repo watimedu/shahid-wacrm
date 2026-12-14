@@ -12,6 +12,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  Clock,
   KeyRound,
   Loader2,
   LogIn,
@@ -77,12 +78,58 @@ interface College {
   dailyMessageCap: number | null;
   sendingPaused: boolean;
   sendingPauseReason: string | null;
+  messageDelayMinSeconds: number;
+  messageDelayMaxSeconds: number;
   quota: { used: number; cap: number; remaining: number; verified: boolean; metaCap: number | null } | null;
 }
 
 type FilterKey = 'all' | 'active' | 'paused' | 'pending' | 'suspended';
+type DelayUnit = 's' | 'm';
+
+interface DelayDraft {
+  min: string;
+  max: string;
+  unit: DelayUnit;
+}
 
 const CAP_PRESETS = [100, 200, 250, 500] as const;
+
+const DELAY_PRESETS: readonly { min: number; max: number; labelKey?: 'delayPresetDefault' | 'delayOff' }[] = [
+  { min: 30, max: 60, labelKey: 'delayPresetDefault' },
+  { min: 15, max: 30 },
+  { min: 60, max: 120 },
+  { min: 120, max: 300 },
+  { min: 0, max: 0, labelKey: 'delayOff' },
+];
+
+function formatDelayShort(seconds: number): string {
+  if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60}m`;
+  return `${seconds}s`;
+}
+
+function toDelayDraft(minSeconds: number, maxSeconds: number): DelayDraft {
+  if (minSeconds >= 60 && maxSeconds >= 60 && minSeconds % 60 === 0 && maxSeconds % 60 === 0) {
+    return { min: String(minSeconds / 60), max: String(maxSeconds / 60), unit: 'm' };
+  }
+  return { min: String(minSeconds), max: String(maxSeconds), unit: 's' };
+}
+
+function parseDelayDraftSeconds(draft: DelayDraft): { minSec: number; maxSec: number; valid: boolean } {
+  const minRaw = Number(draft.min.trim());
+  const maxRaw = Number(draft.max.trim());
+  const mult = draft.unit === 'm' ? 60 : 1;
+  const minSec = Math.round(minRaw * mult);
+  const maxSec = Math.round(maxRaw * mult);
+  const valid =
+    draft.min.trim() !== '' &&
+    draft.max.trim() !== '' &&
+    Number.isFinite(minRaw) &&
+    Number.isFinite(maxRaw) &&
+    minSec >= 0 &&
+    maxSec <= 3600 &&
+    minSec <= maxSec;
+  return { minSec, maxSec, valid };
+}
 
 const HEALTH_STYLE: Record<
   'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN',
@@ -145,6 +192,7 @@ export function CollegesAdmin({
   const [directLogin, setDirectLogin] = useState<DirectLoginTarget | null>(null);
   const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
   const [capDrafts, setCapDrafts] = useState<Record<string, string>>({});
+  const [delayDrafts, setDelayDrafts] = useState<Record<string, DelayDraft>>({});
   const [healthByCollege, setHealthByCollege] = useState<Record<string, PhoneHealth | 'loading' | 'error'>>({});
   const [pauseTarget, setPauseTarget] = useState<College | null>(null);
   const [pauseReasonDraft, setPauseReasonDraft] = useState('');
@@ -172,6 +220,14 @@ export function CollegesAdmin({
       setCapDrafts(
         Object.fromEntries(
           body.colleges.map((c) => [c.id, c.dailyMessageCap === null ? '' : String(c.dailyMessageCap)]),
+        ),
+      );
+      setDelayDrafts(
+        Object.fromEntries(
+          body.colleges.map((c) => [
+            c.id,
+            toDelayDraft(c.messageDelayMinSeconds ?? 30, c.messageDelayMaxSeconds ?? 60),
+          ]),
         ),
       );
     } catch {
@@ -464,6 +520,12 @@ export function CollegesAdmin({
             const savedRate = c.broadcastRatePkr === null ? '' : String(c.broadcastRatePkr);
             const capDraft = capDrafts[c.id] ?? '';
             const savedCap = c.dailyMessageCap === null ? '' : String(c.dailyMessageCap);
+            const savedDelayMin = c.messageDelayMinSeconds ?? 30;
+            const savedDelayMax = c.messageDelayMaxSeconds ?? 60;
+            const delayDraft = delayDrafts[c.id] ?? toDelayDraft(savedDelayMin, savedDelayMax);
+            const parsedDelay = parseDelayDraftSeconds(delayDraft);
+            const delayDirty =
+              parsedDelay.minSec !== savedDelayMin || parsedDelay.maxSec !== savedDelayMax;
             const health = healthByCollege[c.id];
             const connectedPhone =
               (health && health !== 'loading' && health !== 'error'
@@ -1022,6 +1084,175 @@ export function CollegesAdmin({
                         </div>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Zone 5: Per-message random pacing / delay */}
+                  <div className="space-y-3.5 rounded-xl border border-border bg-card-2 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                        <Clock className="size-4 text-primary" />
+                        <span>{t('sectionDelayTitle')}</span>
+                      </h4>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                          savedDelayMax > 0
+                            ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                            : 'border-border bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {savedDelayMax === 0
+                          ? t('delayOff')
+                          : savedDelayMin === savedDelayMax
+                            ? t('delayRangeFixed', { value: formatDelayShort(savedDelayMin) })
+                            : t('delayRangeRandom', {
+                                min: formatDelayShort(savedDelayMin),
+                                max: formatDelayShort(savedDelayMax),
+                              })}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {DELAY_PRESETS.map((preset) => {
+                        const active =
+                          savedDelayMin === preset.min && savedDelayMax === preset.max;
+                        const label = preset.labelKey
+                          ? t(preset.labelKey)
+                          : `${formatDelayShort(preset.min)} – ${formatDelayShort(preset.max)}`;
+                        return (
+                          <button
+                            key={`${preset.min}-${preset.max}`}
+                            type="button"
+                            disabled={busy || c.deletionStarted}
+                            onClick={() =>
+                              void patch(
+                                c.id,
+                                {
+                                  messageDelayMinSeconds: preset.min,
+                                  messageDelayMaxSeconds: preset.max,
+                                },
+                                t('delaySaved'),
+                              )
+                            }
+                            className={`rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                              active
+                                ? 'border-primary bg-primary/10 text-primary'
+                                : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-3 border-t border-border/60 pt-3">
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor={`delay-min-${c.id}`}
+                          className="text-xs font-medium text-muted-foreground"
+                        >
+                          {t('delayMinLabel')}
+                        </Label>
+                        <Input
+                          id={`delay-min-${c.id}`}
+                          className="h-9 w-24 bg-background tabular-nums"
+                          inputMode="decimal"
+                          value={delayDraft.min}
+                          disabled={c.deletionStarted}
+                          onChange={(e) =>
+                            setDelayDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...delayDraft, min: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor={`delay-max-${c.id}`}
+                          className="text-xs font-medium text-muted-foreground"
+                        >
+                          {t('delayMaxLabel')}
+                        </Label>
+                        <Input
+                          id={`delay-max-${c.id}`}
+                          className="h-9 w-24 bg-background tabular-nums"
+                          inputMode="decimal"
+                          value={delayDraft.max}
+                          disabled={c.deletionStarted}
+                          onChange={(e) =>
+                            setDelayDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...delayDraft, max: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="inline-flex h-9 rounded-lg border border-border bg-background p-0.5">
+                        {(['s', 'm'] as const).map((unit) => {
+                          const active = delayDraft.unit === unit;
+                          return (
+                            <button
+                              key={unit}
+                              type="button"
+                              disabled={c.deletionStarted}
+                              onClick={() => {
+                                if (delayDraft.unit === unit) return;
+                                const factor = unit === 'm' ? 1 / 60 : 60;
+                                const convert = (raw: string) => {
+                                  const num = Number(raw.trim());
+                                  if (!raw.trim() || !Number.isFinite(num)) return raw;
+                                  const val = Math.round(num * factor * 10) / 10;
+                                  return String(val);
+                                };
+                                setDelayDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: {
+                                    min: convert(delayDraft.min),
+                                    max: convert(delayDraft.max),
+                                    unit,
+                                  },
+                                }));
+                              }}
+                              className={`rounded-md px-2.5 text-xs font-medium transition-colors ${
+                                active
+                                  ? 'bg-primary/10 text-primary'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {unit === 's' ? t('delayUnitSeconds') : t('delayUnitMinutes')}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={delayDirty && parsedDelay.valid ? 'default' : 'outline'}
+                        disabled={
+                          busy ||
+                          c.deletionStarted ||
+                          !parsedDelay.valid ||
+                          !delayDirty
+                        }
+                        onClick={() =>
+                          void patch(
+                            c.id,
+                            {
+                              messageDelayMinSeconds: parsedDelay.minSec,
+                              messageDelayMaxSeconds: parsedDelay.maxSec,
+                            },
+                            t('delaySaved'),
+                          )
+                        }
+                      >
+                        {t('save')}
+                      </Button>
+                    </div>
+                    {!parsedDelay.valid ? (
+                      <p className="text-xs text-destructive">{t('delayInvalid')}</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('delayHint')}</p>
+                    )}
                   </div>
                 </CardContent>
               </Card>

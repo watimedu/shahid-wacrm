@@ -67,4 +67,38 @@ describe('delivery forecast', () => {
       sendingNow: 1, pending: 2, undated: 2, days: [],
     });
   });
+
+  it('uses per-campaign message delay midpoint when present', () => {
+    const delayed: ForecastInputs = {
+      observedAt: '2026-12-01T18:59:00Z',
+      campaigns: [
+        { id: 'c1', accountId: 'acc', delayMinSeconds: 30, delayMaxSeconds: 60, sendingNow: 0, pending: 2 },
+      ],
+      entries: [
+        { campaignId: 'c1', portfolioId: 'p1', readyAt: '2026-12-01T18:59:00Z', count: 2 },
+      ],
+      portfolios: [{ id: 'p1', cap: 100, expiries: [] }],
+    };
+    // 2 messages with midpoint 45s fit on 2026-12-01, starting at 18:59:00Z.
+    // A second message queued at readyAt=18:59:00 advances availableAt by 45s (18:59:45Z).
+    const later: ForecastInputs = {
+      ...delayed,
+      campaigns: [
+        ...delayed.campaigns,
+        { id: 'c2', accountId: 'acc2', delayMinSeconds: 30, delayMaxSeconds: 60, sendingNow: 0, pending: 1 },
+      ],
+      entries: [
+        { campaignId: 'c1', portfolioId: 'p1', readyAt: '2026-12-01T18:59:00Z', count: 1 },
+        { campaignId: 'c2', portfolioId: 'p2', readyAt: '2026-12-01T18:59:00Z', count: 1 },
+      ],
+      portfolios: [
+        { id: 'p1', cap: 100, expiries: [] },
+        { id: 'p2', cap: 100, expiries: [] },
+      ],
+    };
+    const plans = estimateDeliveryPlans(later, 4000);
+    expect(plans.get('c2')?.days).toEqual([
+      { date: '2026-12-01', count: 1, startsAt: '2026-12-01T18:59:45.000Z' },
+    ]);
+  });
 });
