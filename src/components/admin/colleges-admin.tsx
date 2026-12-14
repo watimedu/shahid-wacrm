@@ -11,9 +11,11 @@ import {
   Activity,
   Building2,
   CheckCircle2,
+  ChevronDown,
   KeyRound,
   Loader2,
   LogIn,
+  Mail,
   Megaphone,
   Pause,
   Phone,
@@ -22,7 +24,9 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldOff,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -39,6 +43,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DirectLoginDialog, type DirectLoginTarget } from './direct-login-dialog';
@@ -478,53 +489,52 @@ export function CollegesAdmin({
                 ? 'border-amber-500/40'
                 : 'border-border';
 
+            const distinctOwnerName =
+              c.ownerName &&
+              c.ownerName.trim().toLowerCase() !== c.name.trim().toLowerCase()
+                ? c.ownerName.trim()
+                : null;
+
             return (
               <Card
                 key={c.id}
                 className={`${cardBorder} bg-card overflow-hidden shadow-xs transition-shadow hover:shadow-sm`}
               >
-                {/* Zone 1: Header Band — Identity, Status Badges, Access & Lifecycle Actions */}
-                <div className="flex flex-col gap-4 border-b border-border bg-muted/25 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
-                  <div className="flex min-w-0 items-start gap-3.5">
+                {/* Zone 1: Header Band — Identity, Primary Quick Actions & Account Menu */}
+                <div className="flex flex-col gap-3 border-b border-border bg-muted/25 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex min-w-0 items-center gap-3.5">
                     <span className="bg-primary/12 text-primary ring-primary/20 flex size-11 shrink-0 items-center justify-center rounded-xl text-base font-bold ring-1">
                       {getInitial(c.name)}
                     </span>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold text-foreground sm:text-lg">
-                          {c.name}
-                        </h3>
-                        <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
-                        {c.sendingPaused && (
-                          <Badge variant="destructive" className="gap-1">
-                            <ShieldAlert className="size-3" />
-                            {t('sendingPausedBadge')}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                        <span className="truncate">
-                          {c.ownerName ? `${c.ownerName} · ` : ''}
-                          {c.ownerEmail ?? '—'}
-                        </span>
-                        {connectedPhone && (
-                          <span
-                            dir="ltr"
-                            className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-0.5 text-xs font-medium whitespace-nowrap text-foreground tabular-nums"
-                          >
-                            <Phone className="size-3 text-emerald-600 dark:text-emerald-400" />
-                            {connectedPhone}
-                          </span>
-                        )}
-                      </div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">
+                        {c.name}
+                      </h3>
+                      <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
+                      {c.sendingPaused && (
+                        <Badge variant="destructive" className="gap-1">
+                          <ShieldAlert className="size-3" />
+                          {t('sendingPausedBadge')}
+                        </Badge>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {c.status === 'pending' && (
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void patch(c.id, { status: 'active' }, t('approved'))}
+                      >
+                        {t('approve')}
+                      </Button>
+                    )}
                     {onShowBroadcasts && (
                       <Button
                         size="sm"
                         variant="outline"
+                        className="bg-background"
                         onClick={() => onShowBroadcasts(c.id)}
                       >
                         <Megaphone className="size-3.5" />
@@ -535,6 +545,7 @@ export function CollegesAdmin({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="bg-background"
                         onClick={() => onShowActivity(c.id)}
                       >
                         <Activity className="size-3.5" />
@@ -544,73 +555,107 @@ export function CollegesAdmin({
                     <Button
                       size="sm"
                       variant="outline"
+                      className="bg-background"
                       disabled={busy || c.deletionStarted}
                       onClick={() => void openDirectLogin(c)}
                     >
                       <LogIn className="size-3.5" />
                       {t('directLogin')}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || c.deletionStarted}
-                      onClick={() => void resetPassword(c)}
-                    >
-                      <KeyRound className="size-3.5" />
-                      {t('resetPassword')}
-                    </Button>
 
-                    {c.status === 'pending' && (
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void patch(c.id, { status: 'active' }, t('approved'))}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="bg-background"
+                            disabled={busy}
+                          />
+                        }
                       >
-                        {t('approve')}
-                      </Button>
-                    )}
-                    {c.status !== 'suspended' && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          const pending = c.status === 'pending';
-                          const action = pending ? 'decline' : 'revokeApproval';
-                          const message = pending ? 'declined' : 'approvalRevoked';
-                          if (window.confirm(t(`${action}Confirm`, { college: c.name }))) {
-                            void patch(c.id, { status: 'suspended' }, t(message));
-                          }
-                        }}
-                      >
-                        {t(c.status === 'pending' ? 'decline' : 'revokeApproval')}
-                      </Button>
-                    )}
-                    {c.status === 'suspended' && !c.deletionStarted && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void patch(c.id, { status: 'active' }, t('reactivated'))}
-                      >
-                        {t('reactivate')}
-                      </Button>
-                    )}
-                    {c.status === 'suspended' && (
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy || deleting}
-                        onClick={() => {
-                          setConfirmation('');
-                          setDeleteTarget(c);
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                        {t(c.deletionStarted ? 'retryDeletion' : 'deleteCollege')}
-                      </Button>
-                    )}
+                        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronDown className="size-3.5" />}
+                        {t('colActions')}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-max min-w-48">
+                        <DropdownMenuItem
+                          disabled={busy || c.deletionStarted}
+                          onClick={() => void resetPassword(c)}
+                        >
+                          <KeyRound />
+                          {t('resetPassword')}
+                        </DropdownMenuItem>
+                        {c.status === 'suspended' && !c.deletionStarted && (
+                          <DropdownMenuItem
+                            disabled={busy}
+                            onClick={() => void patch(c.id, { status: 'active' }, t('reactivated'))}
+                          >
+                            <CheckCircle2 />
+                            {t('reactivate')}
+                          </DropdownMenuItem>
+                        )}
+                        {c.status !== 'suspended' && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={busy}
+                              onClick={() => {
+                                const pending = c.status === 'pending';
+                                const action = pending ? 'decline' : 'revokeApproval';
+                                const message = pending ? 'declined' : 'approvalRevoked';
+                                if (window.confirm(t(`${action}Confirm`, { college: c.name }))) {
+                                  void patch(c.id, { status: 'suspended' }, t(message));
+                                }
+                              }}
+                            >
+                              <ShieldOff />
+                              {t(c.status === 'pending' ? 'decline' : 'revokeApproval')}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {c.status === 'suspended' && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={busy || deleting}
+                              onClick={() => {
+                                setConfirmation('');
+                                setDeleteTarget(c);
+                              }}
+                            >
+                              <Trash2 />
+                              {t(c.deletionStarted ? 'retryDeletion' : 'deleteCollege')}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
+                </div>
+
+                {/* Separated Owner & Contact Metadata Strip */}
+                <div className="flex flex-wrap items-center gap-2.5 border-b border-border/60 bg-background/60 px-5 py-2.5 text-xs">
+                  {distinctOwnerName && (
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/35 px-2.5 py-1 font-medium text-foreground">
+                      <User className="size-3.5 text-muted-foreground" />
+                      {distinctOwnerName}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/35 px-2.5 py-1 text-muted-foreground">
+                    <Mail className="size-3.5 shrink-0" />
+                    <span className="truncate text-foreground">{c.ownerEmail ?? '—'}</span>
+                  </span>
+                  {connectedPhone && (
+                    <span
+                      dir="ltr"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-medium whitespace-nowrap text-emerald-700 dark:text-emerald-300 tabular-nums"
+                    >
+                      <Phone className="size-3.5 shrink-0" />
+                      {connectedPhone}
+                    </span>
+                  )}
                 </div>
 
                 {/* Zone 2: Prominent Alert Banner when Sending is Paused or Deleting */}
