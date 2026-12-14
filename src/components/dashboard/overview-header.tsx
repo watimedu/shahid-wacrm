@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { Briefcase, ChevronDown, Plus, Radio, UserPlus, Zap } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { useAuth } from '@/hooks/use-auth'
 import { buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -52,6 +53,7 @@ export function OverviewHeader({
 }) {
   const t = useTranslations('Dashboard.overview.header')
   const router = useRouter()
+  const { isPlatformAdmin } = useAuth()
   const formatDuration = useFormatDuration()
   const firstName = name?.trim().split(/\s+/)[0] || null
 
@@ -87,7 +89,7 @@ export function OverviewHeader({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <WhatsAppHealthChip />
+        {isPlatformAdmin && <WhatsAppHealthChip />}
         <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
           <TabsList aria-label={t('rangeLabel')}>
             {OVERVIEW_RANGES.map((r) => (

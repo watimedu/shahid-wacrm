@@ -1,6 +1,7 @@
-import { supabaseServiceRole } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
+import { isUuid } from '@/lib/api/v1/pagination'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
+import { requirePlatformAdmin } from '@/lib/auth/platform-admin'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { getPhoneNumberHealth } from '@/lib/whatsapp/meta-api'
 import {
@@ -22,14 +23,19 @@ const EMPTY: Omit<PhoneHealth, 'state'> = {
   limit: null,
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
-    const { accountId, userId } = await getCurrentAccount()
+    const { userId, admin } = await requirePlatformAdmin()
+    const requestedAccountId = request ? new URL(request.url).searchParams.get('accountId') : null
+    if (requestedAccountId && !isUuid(requestedAccountId)) {
+      return NextResponse.json({ error: 'Invalid account ID' }, { status: 400 })
+    }
+    const accountId = requestedAccountId ?? (await getCurrentAccount()).accountId
 
     const limit = checkRateLimit(`whatsapp-health:${userId}`, RATE_LIMITS.whatsappHealth)
     if (!limit.success) return rateLimitResponse(limit)
 
-    const { data: config } = await supabaseServiceRole()
+    const { data: config } = await admin
       .from('whatsapp_config')
       .select('phone_number_id, access_token, status')
       .eq('account_id', accountId)

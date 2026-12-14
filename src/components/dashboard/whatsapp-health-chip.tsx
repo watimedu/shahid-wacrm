@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useFormatter, useTranslations } from 'next-intl'
 
+import { useAuth } from '@/hooks/use-auth'
 import type { PhoneHealth } from '@/lib/whatsapp/phone-health'
 import { cn } from '@/lib/utils'
 
@@ -17,9 +18,11 @@ const DOT_CLASS = {
 export function WhatsAppHealthChip() {
   const t = useTranslations('Dashboard.overview.health')
   const format = useFormatter()
+  const { isPlatformAdmin } = useAuth()
   const [health, setHealth] = useState<PhoneHealth | null>(null)
 
   useEffect(() => {
+    if (!isPlatformAdmin) return
     let cancelled = false
     fetch('/api/whatsapp/health')
       .then((res) => (res.ok ? (res.json() as Promise<PhoneHealth>) : null))
@@ -30,9 +33,9 @@ export function WhatsAppHealthChip() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [isPlatformAdmin])
 
-  if (!health) return null
+  if (!isPlatformAdmin || !health) return null
 
   const limit =
     health.limit?.kind === 'unlimited'

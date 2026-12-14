@@ -2,20 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let storedConfig: Record<string, unknown> | null = null
 const getPhoneNumberHealth = vi.fn()
+const requirePlatformAdmin = vi.fn()
 
 function makeCredentialsDb() {
   return {
-        from: () => {
-          const b: Record<string, unknown> = {}
-          b.select = () => b
-          b.eq = () => b
-          b.maybeSingle = async () => ({ data: storedConfig, error: null })
-          return b
-        },
-      }
+    from: () => {
+      const b: Record<string, unknown> = {}
+      b.select = () => b
+      b.eq = () => b
+      b.maybeSingle = async () => ({ data: storedConfig, error: null })
+      return b
+    },
+  }
 }
-
-vi.mock('@/lib/supabase/admin', () => ({ supabaseServiceRole: makeCredentialsDb }))
 
 vi.mock('@/lib/auth/account', async () => {
   const actual = await vi.importActual<typeof import('@/lib/auth/account')>('@/lib/auth/account')
@@ -31,19 +30,35 @@ vi.mock('@/lib/auth/account', async () => {
   }
 })
 
+vi.mock('@/lib/auth/platform-admin', () => ({
+  requirePlatformAdmin: () => requirePlatformAdmin(),
+}))
+
 vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: (v: string) => `plain:${v}` }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   getPhoneNumberHealth: (args: unknown) => getPhoneNumberHealth(args),
 }))
 
+import { ForbiddenError } from '@/lib/auth/account'
 import { GET } from './route'
 
 beforeEach(() => {
   storedConfig = null
   getPhoneNumberHealth.mockReset()
+  requirePlatformAdmin.mockReset().mockResolvedValue({
+    userId: 'admin-1',
+    admin: makeCredentialsDb(),
+  })
 })
 
 describe('GET /api/whatsapp/health', () => {
+  it('rejects non-platform-admin users with 403', async () => {
+    requirePlatformAdmin.mockRejectedValueOnce(new ForbiddenError('Platform admin only'))
+    const res = await GET()
+    expect(res.status).toBe(403)
+    expect(getPhoneNumberHealth).not.toHaveBeenCalled()
+  })
+
   it('reports disconnected without calling Meta when no number is connected', async () => {
     const res = await GET()
     expect(await res.json()).toMatchObject({ state: 'disconnected', quality: 'UNKNOWN', limit: null })
