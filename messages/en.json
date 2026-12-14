@@ -3438,6 +3438,15 @@
     "activityTitle": "Activity across colleges",
     "activityDescription": "Latest replies, new contacts, campaigns and automations from every college.",
     "activityEmpty": "No activity yet.",
-    "listLoadFailed": "Could not load this list."
+    "listLoadFailed": "Could not load this list.",
+    "searchCollegesPlaceholder": "Search by college name or owner email…",
+    "filterAll": "All",
+    "filterPausedSending": "Sending paused",
+    "noMatchingColleges": "No colleges match your current search or filter.",
+    "clearFilters": "Clear filters",
+    "sectionQuotaTitle": "WhatsApp health & 24h quota",
+    "sectionControlsTitle": "Sending controls & billing",
+    "sendingAllowedBadge": "Sending active",
+    "remainingQuota": "{remaining} left today"
   }
 }

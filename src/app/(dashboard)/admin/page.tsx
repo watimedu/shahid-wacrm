@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Building2, Megaphone, MessageCircleMore, Users } from 'lucide-react';
+import {
+  Activity,
+  Building2,
+  Megaphone,
+  MessageCircleMore,
+  Radio,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 
 import {
   ActivityOverview,
@@ -37,18 +45,20 @@ function MetricCard({
   icon: typeof Building2;
 }) {
   return (
-    <Card className="border-border bg-card overflow-hidden">
-      <CardContent className="flex items-center gap-4 p-4 sm:p-5">
-        <span className="bg-primary/10 text-primary flex size-11 shrink-0 items-center justify-center rounded-xl">
-          <Icon className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-foreground text-2xl font-semibold tabular-nums">
+    <Card className="border-border bg-card overflow-hidden shadow-xs transition-colors hover:border-primary/30">
+      <CardContent className="flex items-start justify-between gap-4 p-5">
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+            {label}
+          </p>
+          <p className="text-foreground text-3xl font-bold tracking-tight tabular-nums">
             {value.toLocaleString()}
           </p>
-          <p className="text-foreground text-sm font-medium">{label}</p>
-          <p className="text-muted-foreground truncate text-xs">{detail}</p>
+          <p className="text-muted-foreground text-xs">{detail}</p>
         </div>
+        <span className="bg-primary/10 text-primary ring-primary/15 flex size-11 shrink-0 items-center justify-center rounded-xl ring-1">
+          <Icon className="size-5" />
+        </span>
       </CardContent>
     </Card>
   );
@@ -108,20 +118,29 @@ export default function AdminPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-primary text-xs font-semibold tracking-[0.18em] uppercase">
-          {t('platformLabel')}
-        </p>
-        <h1 className="text-foreground mt-1 text-3xl font-semibold tracking-tight">
-          {t('portalTitle')}
-        </h1>
-        <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
-          {t('portalDescription')}
-        </p>
+    <div className="mx-auto max-w-7xl space-y-6 pb-8">
+      <div className="border-border bg-card rounded-2xl border p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <span className="bg-primary/10 text-primary ring-primary/20 hidden size-12 shrink-0 items-center justify-center rounded-2xl ring-1 sm:flex">
+              <ShieldCheck className="size-6" />
+            </span>
+            <div>
+              <p className="text-primary text-xs font-semibold tracking-[0.18em] uppercase">
+                {t('platformLabel')}
+              </p>
+              <h1 className="text-foreground mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                {t('portalTitle')}
+              </h1>
+              <p className="text-muted-foreground mt-1.5 max-w-2xl text-sm">
+                {t('portalDescription')}
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label={t('metricColleges')}
           value={colleges.length}
@@ -148,31 +167,54 @@ export default function AdminPage() {
         />
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
-          <TabsTrigger value="colleges">{t('tabColleges')}</TabsTrigger>
-          <TabsTrigger value="broadcasts">{t('tabCampaigns')}</TabsTrigger>
-          <TabsTrigger value="delivery">{t('deliveryQueueTitle')}</TabsTrigger>
-          <TabsTrigger value="activity">{t('tabActivity')}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="colleges" className="mt-4">
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as Tab)}
+        className="space-y-5"
+      >
+        <div className="border-border bg-card inline-flex w-full rounded-xl border p-1.5 shadow-xs sm:w-auto">
+          <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-transparent p-0 sm:w-auto">
+            <TabsTrigger value="colleges" className="gap-2 rounded-lg px-3.5 py-2 text-sm">
+              <Building2 className="size-4 shrink-0" />
+              <span>{t('tabColleges')}</span>
+            </TabsTrigger>
+            <TabsTrigger value="broadcasts" className="gap-2 rounded-lg px-3.5 py-2 text-sm">
+              <Megaphone className="size-4 shrink-0" />
+              <span>{t('tabCampaigns')}</span>
+            </TabsTrigger>
+            <TabsTrigger value="delivery" className="gap-2 rounded-lg px-3.5 py-2 text-sm">
+              <Radio className="size-4 shrink-0" />
+              <span>{t('deliveryQueueTitle')}</span>
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="gap-2 rounded-lg px-3.5 py-2 text-sm">
+              <Activity className="size-4 shrink-0" />
+              <span>{t('tabActivity')}</span>
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="colleges" className="mt-0">
           <CollegesAdmin
             onShowBroadcasts={show('broadcasts')}
             onShowActivity={show('activity')}
             onChanged={() => setCollegesVersion((v) => v + 1)}
           />
         </TabsContent>
-        <TabsContent value="delivery" className="mt-4">
-          <DeliveryQueueOverview colleges={colleges} collegeId={collegeId} onCollegeChange={setCollegeId} />
+        <TabsContent value="delivery" className="mt-0">
+          <DeliveryQueueOverview
+            colleges={colleges}
+            collegeId={collegeId}
+            onCollegeChange={setCollegeId}
+          />
         </TabsContent>
-        <TabsContent value="broadcasts" className="mt-4">
+        <TabsContent value="broadcasts" className="mt-0">
           <BroadcastsOverview
             colleges={colleges}
             collegeId={collegeId}
             onCollegeChange={setCollegeId}
           />
         </TabsContent>
-        <TabsContent value="activity" className="mt-4">
+        <TabsContent value="activity" className="mt-0">
           <ActivityOverview
             colleges={colleges}
             collegeId={collegeId}

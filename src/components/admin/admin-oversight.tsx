@@ -1,13 +1,32 @@
 'use client';
 
-// Platform-admin oversight: every college's campaigns and recent
-// activity, alongside college management on /admin. The routes use
+// Platform-admin oversight: every college's delivery queue, campaigns and
+// recent activity, alongside college management on /admin. All routes use
 // the service-role client behind requirePlatformAdmin().
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Activity, Briefcase, ChevronDown, FileEdit, Loader2, MessageSquare, Pause, Play, Radio, RefreshCw, Trash2, UserPlus, XCircle, Zap } from 'lucide-react';
+import {
+  Activity,
+  Briefcase,
+  Building2,
+  CalendarDays,
+  ChevronDown,
+  Clock,
+  FileEdit,
+  FileText,
+  Loader2,
+  MessageSquare,
+  Pause,
+  Play,
+  Radio,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { Badge } from '@/components/ui/badge';
@@ -30,14 +49,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import type { AdminActivityItem, AdminBroadcast, CollegeRef } from '@/lib/admin/oversight';
 import type { ActivityKind } from '@/lib/dashboard/types';
 import { broadcastStatusConfig, getBroadcastStatus } from '@/lib/broadcast-status';
@@ -99,8 +110,12 @@ function useAdminList<T>(path: string, key: string, collegeId: string, {
   }, [url, key, t]);
 
   useEffect(() => {
-    void load();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void load();
+    });
     return () => {
+      active = false;
       currentRequest.current?.abort();
       currentRequest.current = null;
     };
@@ -146,39 +161,43 @@ function Toolbar({
 }) {
   const t = useTranslations('Admin');
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label={t('filterCollege')}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-          value={collegeId}
-          disabled={disabled}
-          onChange={(e) => onCollegeChange(e.target.value)}
-        >
-          <option value="">{t('allColleges')}</option>
-          {colleges.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        {children}
-        <Button variant="outline" onClick={onRefresh} disabled={loading || disabled}>
-          <RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
-          {t('refresh')}
-        </Button>
-      </div>
-    </div>
+    <Card className="border-border bg-card shadow-xs">
+      <CardContent className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label={t('filterCollege')}
+            className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-2xs"
+            value={collegeId}
+            disabled={disabled}
+            onChange={(e) => onCollegeChange(e.target.value)}
+          >
+            <option value="">{t('allColleges')}</option>
+            {colleges.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          {children}
+          <Button variant="outline" onClick={onRefresh} disabled={loading || disabled}>
+            <RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+            {t('refresh')}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
-function Loading() {
+function LoadingCard() {
   return (
-    <div className="flex items-center justify-center p-10 text-muted-foreground">
-      <Loader2 className="h-5 w-5 animate-spin" />
-    </div>
+    <Card className="border-border bg-card shadow-xs">
+      <CardContent className="flex items-center justify-center p-12 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -192,13 +211,19 @@ export function DeliveryQueueOverview({ colleges, collegeId, onCollegeChange }: 
     refreshMs: BROADCAST_REFRESH_MS,
   });
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Toolbar title={t('deliveryQueueTitle')} description={t('deliveryQueueDescription')}
         colleges={colleges} collegeId={collegeId} onCollegeChange={onCollegeChange}
         loading={loading} onRefresh={() => void load()} />
-      {data === null ? <Loading /> : data.length === 0
-        ? <p className="text-sm text-muted-foreground">{t('broadcastsEmpty')}</p>
-        : <DeliveryQueueTabs queues={data} />}
+      {data === null ? <LoadingCard /> : data.length === 0 ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="p-10 text-center text-sm text-muted-foreground">
+            {t('broadcastsEmpty')}
+          </CardContent>
+        </Card>
+      ) : (
+        <DeliveryQueueTabs queues={data} />
+      )}
     </div>
   );
 }
@@ -250,7 +275,7 @@ export function BroadcastsOverview({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Toolbar
         title={t('broadcastsTitle')}
         description={t('broadcastsDescription')}
@@ -263,7 +288,7 @@ export function BroadcastsOverview({
       >
         <select
           aria-label={t('filterDelivery')}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+          className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-2xs"
           value={openOnly ? 'open' : 'all'}
           onChange={(event) => setOpenOnly(event.target.value === 'open')}
           disabled={busyId !== null}
@@ -272,115 +297,172 @@ export function BroadcastsOverview({
           <option value="open">{t('openCampaigns')}</option>
         </select>
       </Toolbar>
-      <Card className="border-border bg-card">
-        <CardContent className="p-0">
-          {data === null ? (
-            <Loading />
-          ) : data.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">{t('broadcastsEmpty')}</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('colCampaign')}</TableHead>
-                    <TableHead>{t('colCollege')}</TableHead>
-                    <TableHead>{t('colStatus')}</TableHead>
-                    <TableHead className="text-right">{t('colRecipients')}</TableHead>
-                    <TableHead className="text-right">{t('colSent')}</TableHead>
-                    <TableHead className="text-right">{t('colDelivered')}</TableHead>
-                    <TableHead className="text-right">{t('colRead')}</TableHead>
-                    <TableHead className="text-right">{t('colReplied')}</TableHead>
-                    <TableHead className="text-right">{t('colFailed')}</TableHead>
-                    <TableHead className="text-right">{t('colCost')}</TableHead>
-                    <TableHead>{t('colCreated')}</TableHead>
-                    <TableHead>{t('colScheduledSend')}</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right">{t('colActions')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.map((b) => (
-                    <TableRow key={b.id}>
-                      <TableCell>
-                        <div className="font-medium text-foreground">{b.name}</div>
-                        <div className="text-xs text-muted-foreground">{b.templateName ?? '—'}</div>
-                        {b.creatorName && <div className="text-xs text-muted-foreground">{t('campaignCreator', { name: b.creatorName })}</div>}
-                      </TableCell>
-                      <TableCell className="text-sm">{b.college.name}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={getBroadcastStatus(b.status).classes}>
-                          {tb(`status.${Object.hasOwn(broadcastStatusConfig, b.status) ? b.status : 'unknown'}`)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{num(b.recipients)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{num(b.sent)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{num(b.delivered)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{num(b.read)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{num(b.replied)}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {b.failed > 0 ? (
-                          <button
-                            type="button"
-                            className="text-destructive underline-offset-2 hover:underline"
-                            title={t('viewFailures')}
-                            onClick={() => setFailuresFor(b)}
-                          >
-                            {num(b.failed)}
-                          </button>
-                        ) : (
-                          num(0)
+
+      {data === null ? (
+        <LoadingCard />
+      ) : data.length === 0 ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="p-10 text-center text-sm text-muted-foreground">
+            {t('broadcastsEmpty')}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {data.map((b) => {
+            const processed = b.sent + b.failed;
+            const progressPct =
+              b.recipients > 0 ? Math.min(100, Math.round((processed / b.recipients) * 100)) : 0;
+
+            return (
+              <Card
+                key={b.id}
+                className="border-border bg-card overflow-hidden shadow-xs transition-shadow hover:shadow-sm"
+              >
+                <div className="flex flex-col gap-3 border-b border-border bg-muted/25 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-foreground">{b.name}</h3>
+                      <Badge variant="outline" className={getBroadcastStatus(b.status).classes}>
+                        {tb(`status.${Object.hasOwn(broadcastStatusConfig, b.status) ? b.status : 'unknown'}`)}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                        <Building2 className="size-3.5 text-primary" />
+                        {b.college.name}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <FileText className="size-3.5" />
+                        {b.templateName ?? '—'}
+                      </span>
+                      {b.creatorName && <span>{t('campaignCreator', { name: b.creatorName })}</span>}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyId !== null}
+                            aria-label={t('campaignActionsFor', { campaign: b.name })}
+                          />
+                        }
+                      >
+                        {busyId === b.id ? <Loader2 className="animate-spin" /> : <ChevronDown />}
+                        {t('colActions')}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-max min-w-44">
+                        {b.status === 'sending' && (
+                          <DropdownMenuItem onClick={() => void runAction(b, 'pause')}>
+                            <Pause />{controls('pause')}
+                          </DropdownMenuItem>
                         )}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {b.estimatedCostPkr === null ? '—' : t('pkr', { amount: num(b.estimatedCostPkr) })}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                        {dateTime(b.createdAt)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                        {b.scheduledAt ? dateTime(b.scheduledAt) : '—'}
-                      </TableCell>
-                      <TableCell className="sticky right-0 bg-card text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={busyId !== null} aria-label={t('campaignActionsFor', { campaign: b.name })} />}>
-                            {busyId === b.id ? <Loader2 className="animate-spin" /> : <ChevronDown />}
-                            {t('colActions')}
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-max min-w-40">
-                            {b.status === 'sending' && (
-                              <DropdownMenuItem onClick={() => void runAction(b, 'pause')}><Pause />{controls('pause')}</DropdownMenuItem>
-                            )}
-                            {b.status === 'paused' && (
-                              <DropdownMenuItem onClick={() => void runAction(b, 'resume')}><Play />{controls('resume')}</DropdownMenuItem>
-                            )}
-                            {(b.status === 'scheduled' || b.status === 'paused' || b.status === 'sending') && (
-                              <DropdownMenuItem onClick={() => setTemplateFor(b)}>
-                                <FileEdit />
-                                {b.status === 'sending'
-                                  ? tb('detail.pauseAndChangeTemplate')
-                                  : tb('detail.changeTemplate')}
-                              </DropdownMenuItem>
-                            )}
-                            {(b.status === 'sending' || b.status === 'paused') && (
-                              <>
-                                <DropdownMenuItem onClick={() => setConfirmation({ broadcast: b, action: 'cancel' })}><XCircle />{controls('cancel')}</DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                              </>
-                            )}
-                            <DropdownMenuItem variant="destructive" onClick={() => setConfirmation({ broadcast: b, action: 'delete' })}>
-                              <Trash2 />{tb('detail.delete')}
+                        {b.status === 'paused' && (
+                          <DropdownMenuItem onClick={() => void runAction(b, 'resume')}>
+                            <Play />{controls('resume')}
+                          </DropdownMenuItem>
+                        )}
+                        {(b.status === 'scheduled' || b.status === 'paused' || b.status === 'sending') && (
+                          <DropdownMenuItem onClick={() => setTemplateFor(b)}>
+                            <FileEdit />
+                            {b.status === 'sending'
+                              ? tb('detail.pauseAndChangeTemplate')
+                              : tb('detail.changeTemplate')}
+                          </DropdownMenuItem>
+                        )}
+                        {(b.status === 'sending' || b.status === 'paused') && (
+                          <>
+                            <DropdownMenuItem onClick={() => setConfirmation({ broadcast: b, action: 'cancel' })}>
+                              <XCircle />{controls('cancel')}
                             </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => setConfirmation({ broadcast: b, action: 'delete' })}
+                        >
+                          <Trash2 />{tb('detail.delete')}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
+
+                <CardContent className="space-y-4 p-5">
+                  {b.recipients > 0 && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colRecipients')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(b.recipients)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colSent')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(b.sent)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colDelivered')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(b.delivered)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colRead')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(b.read)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colReplied')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(b.replied)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colFailed')}</p>
+                      {b.failed > 0 ? (
+                        <button
+                          type="button"
+                          className="mt-0.5 text-base font-semibold tabular-nums text-destructive underline-offset-4 hover:underline"
+                          title={t('viewFailures')}
+                          onClick={() => setFailuresFor(b)}
+                        >
+                          {num(b.failed)}
+                        </button>
+                      ) : (
+                        <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{num(0)}</p>
+                      )}
+                    </div>
+                    <div className="rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">{t('colCost')}</p>
+                      <p className="mt-0.5 text-base font-semibold tabular-nums text-foreground">
+                        {b.estimatedCostPkr === null ? '—' : t('pkr', { amount: num(b.estimatedCostPkr) })}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarDays className="size-3.5" />
+                      {t('colCreated')}: {dateTime(b.createdAt)}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock className="size-3.5" />
+                      {t('colScheduledSend')}: {b.scheduledAt ? dateTime(b.scheduledAt) : '—'}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">{t('costHint')}</p>
       <FailuresDialog broadcast={failuresFor} onClose={() => setFailuresFor(null)} />
       {templateFor && (
@@ -402,15 +484,24 @@ export function BroadcastsOverview({
             <DialogHeader>
               <DialogTitle>{confirmation.action === 'delete' ? tb('detail.delete') : controls('cancel')}</DialogTitle>
               <DialogDescription>
-                <span className="mb-1 block font-medium text-foreground">{t('failuresDesc', {
-                  campaign: confirmation.broadcast.name, college: confirmation.broadcast.college.name,
-                })}</span>
+                <span className="mb-1 block font-medium text-foreground">
+                  {t('failuresDesc', {
+                    campaign: confirmation.broadcast.name,
+                    college: confirmation.broadcast.college.name,
+                  })}
+                </span>
                 {confirmation.action === 'delete' ? controls('deletePrompt') : controls('cancelPrompt')}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="outline" disabled={busyId !== null} onClick={() => setConfirmation(null)}>{controls('goBack')}</Button>
-              <Button variant="destructive" disabled={busyId !== null} onClick={() => void runAction(confirmation.broadcast, confirmation.action)}>
+              <Button variant="outline" disabled={busyId !== null} onClick={() => setConfirmation(null)}>
+                {controls('goBack')}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busyId !== null}
+                onClick={() => void runAction(confirmation.broadcast, confirmation.action)}
+              >
                 {busyId && <Loader2 className="animate-spin" />}
                 {confirmation.action === 'delete' ? tb('detail.delete') : controls('cancel')}
               </Button>
@@ -458,15 +549,17 @@ function FailuresDialog({ broadcast, onClose }: { broadcast: AdminBroadcast | nu
           </DialogDescription>
         </DialogHeader>
         {failures === null ? (
-          <Loading />
+          <div className="flex items-center justify-center p-8 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
         ) : failures.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('failuresNone')}</p>
         ) : (
           <ul className="space-y-2">
             {failures.map((f) => (
-              <li key={f.reason ?? '—'} className="flex items-start justify-between gap-4 text-sm">
+              <li key={f.reason ?? '—'} className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-sm">
                 <span className="text-foreground">{f.reason ?? t('failureNoReason')}</span>
-                <span className="tabular-nums text-muted-foreground">{f.count}</span>
+                <span className="font-medium tabular-nums text-muted-foreground">{f.count}</span>
               </li>
             ))}
           </ul>
@@ -493,7 +586,7 @@ export function ActivityOverview({
   const { data, loading, load } = useAdminList<AdminActivityItem>('activity', 'items', collegeId);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Toolbar
         title={t('activityTitle')}
         description={t('activityDescription')}
@@ -503,34 +596,42 @@ export function ActivityOverview({
         loading={loading}
         onRefresh={() => void load()}
       />
-      <Card className="border-border bg-card">
-        <CardContent className="p-0">
-          {data === null ? (
-            <Loading />
-          ) : data.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">{t('activityEmpty')}</p>
-          ) : (
+      {data === null ? (
+        <LoadingCard />
+      ) : data.length === 0 ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="p-10 text-center text-sm text-muted-foreground">
+            {t('activityEmpty')}
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="p-0">
             <ul className="divide-y divide-border">
               {data.map((item) => {
                 const Icon = KIND_ICON[item.kind] ?? Activity;
                 return (
-                  <li key={item.id} className="flex items-start gap-3 px-5 py-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                      <Icon className="h-4 w-4" />
+                  <li key={item.id} className="flex items-start gap-3.5 px-5 py-4 transition-colors hover:bg-muted/25">
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
+                      <Icon className="size-4" />
                     </span>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-sm text-foreground">{item.text}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.college.name} · {format.relativeTime(new Date(item.at), new Date())}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="rounded-md bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
+                          {item.college.name}
+                        </span>
+                        <span>·</span>
+                        <span>{format.relativeTime(new Date(item.at), new Date())}</span>
+                      </div>
                     </div>
                   </li>
                 );
               })}
             </ul>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

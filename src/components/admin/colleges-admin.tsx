@@ -1,14 +1,29 @@
 'use client';
 
-// Platform-admin college management (contract requirement 1).
-// Lists every college with usage, creates colleges (one-time login for
-// the college admin), approves / suspends / reactivates, sets the PKR
-// per-message rate, and issues a new one-time password to a locked-out
-// college owner. All writes go through /api/admin/colleges.
+// Platform-admin college management.
+// Lists every college as a clean, multi-zone card with usage totals, live
+// WhatsApp health & 24h allowance, billing rate, sending pause control,
+// and owner lifecycle/access actions. All writes go through /api/admin/colleges.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Activity, Building2, KeyRound, Loader2, LogIn, Pause, Play, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  Building2,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { PhoneHealth } from '@/lib/whatsapp/phone-health';
 
@@ -25,14 +40,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { DirectLoginDialog, type DirectLoginTarget } from './direct-login-dialog';
 import { LoginDialog, type Login } from './login-dialog';
 import { useAuth } from '@/hooks/use-auth';
@@ -57,13 +64,30 @@ interface College {
   quota: { used: number; cap: number; remaining: number; verified: boolean; metaCap: number | null } | null;
 }
 
+type FilterKey = 'all' | 'active' | 'paused' | 'pending' | 'suspended';
+
 const CAP_PRESETS = [100, 200, 250, 500] as const;
 
-const HEALTH_DOT: Record<'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN', string> = {
-  GREEN: 'bg-emerald-500',
-  YELLOW: 'bg-amber-500',
-  RED: 'bg-red-500',
-  UNKNOWN: 'bg-muted-foreground/60',
+const HEALTH_STYLE: Record<
+  'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN',
+  { dot: string; badge: string }
+> = {
+  GREEN: {
+    dot: 'bg-emerald-500',
+    badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  },
+  YELLOW: {
+    dot: 'bg-amber-500',
+    badge: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  },
+  RED: {
+    dot: 'bg-red-500',
+    badge: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
+  },
+  UNKNOWN: {
+    dot: 'bg-muted-foreground/60',
+    badge: 'border-border bg-muted text-muted-foreground',
+  },
 };
 
 const STATUS_VARIANT: Record<CollegeStatus, 'default' | 'secondary' | 'destructive'> = {
@@ -75,6 +99,11 @@ const STATUS_VARIANT: Record<CollegeStatus, 'default' | 'secondary' | 'destructi
 async function readError(res: Response, fallback: string): Promise<string> {
   const body = await res.json().catch(() => null);
   return (body && typeof body.error === 'string' && body.error) || fallback;
+}
+
+function getInitial(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? trimmed[0].toUpperCase() : '?';
 }
 
 export function CollegesAdmin({
@@ -106,6 +135,8 @@ export function CollegesAdmin({
   const [deleteTarget, setDeleteTarget] = useState<College | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FilterKey>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -135,7 +166,14 @@ export function CollegesAdmin({
   }, [t]);
 
   useEffect(() => {
-    if (isPlatformAdmin) void load();
+    if (!isPlatformAdmin) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void load();
+    });
+    return () => {
+      active = false;
+    };
   }, [isPlatformAdmin, load]);
 
   const patch = useCallback(
@@ -256,130 +294,410 @@ export function CollegesAdmin({
     }
   }, []);
 
+  const counts = useMemo(() => {
+    const list = colleges ?? [];
+    return {
+      all: list.length,
+      active: list.filter((c) => c.status === 'active').length,
+      paused: list.filter((c) => c.sendingPaused).length,
+      pending: list.filter((c) => c.status === 'pending').length,
+      suspended: list.filter((c) => c.status === 'suspended').length,
+    };
+  }, [colleges]);
+
+  const filteredColleges = useMemo(() => {
+    if (!colleges) return null;
+    const query = search.trim().toLowerCase();
+    return colleges.filter((c) => {
+      if (filter === 'paused' && !c.sendingPaused) return false;
+      if (filter === 'active' && c.status !== 'active') return false;
+      if (filter === 'pending' && c.status !== 'pending') return false;
+      if (filter === 'suspended' && c.status !== 'suspended') return false;
+      if (!query) return true;
+      return (
+        c.name.toLowerCase().includes(query) ||
+        (c.ownerEmail?.toLowerCase().includes(query) ?? false) ||
+        (c.ownerName?.toLowerCase().includes(query) ?? false)
+      );
+    });
+  }, [colleges, filter, search]);
+
   if (profileLoading) return null;
   if (!isPlatformAdmin) {
     return <p className="text-sm text-muted-foreground">{t('notAllowed')}</p>;
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold text-foreground">
-            <Building2 className="h-6 w-6 text-primary" />
-            {t('title')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
-            {t('refresh')}
-          </Button>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            {t('newCollege')}
-          </Button>
-        </div>
-      </div>
+  const filterChips: { key: FilterKey; label: string; count: number }[] = [
+    { key: 'all', label: t('filterAll'), count: counts.all },
+    { key: 'active', label: t('status.active'), count: counts.active },
+    { key: 'paused', label: t('filterPausedSending'), count: counts.paused },
+    { key: 'pending', label: t('status.pending'), count: counts.pending },
+    { key: 'suspended', label: t('status.suspended'), count: counts.suspended },
+  ];
 
-      <Card className="border-border bg-card">
-        <CardContent className="p-0">
-          {colleges === null ? (
-            <div className="flex items-center justify-center p-10 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
+  return (
+    <div className="space-y-5">
+      <Card className="border-border bg-card shadow-xs">
+        <CardContent className="space-y-4 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2.5 text-xl font-semibold text-foreground">
+                <span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg">
+                  <Building2 className="size-4" />
+                </span>
+                <span>{t('title')}</span>
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
             </div>
-          ) : colleges.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">{t('empty')}</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('colCollege')}</TableHead>
-                    <TableHead>{t('colStatus')}</TableHead>
-                    <TableHead className="text-right">{t('colMembers')}</TableHead>
-                    <TableHead className="text-right">{t('colContacts')}</TableHead>
-                    <TableHead className="text-right">{t('colCampaigns')}</TableHead>
-                    <TableHead>{t('colWhatsapp')}</TableHead>
-                    <TableHead>{t('colDailyCap')}</TableHead>
-                    <TableHead>{t('colRate')}</TableHead>
-                    <TableHead className="text-right">{t('colActions')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {colleges.map((c) => {
-                    const busy = busyId === c.id;
-                    const draft = rateDrafts[c.id] ?? '';
-                    const savedRate = c.broadcastRatePkr === null ? '' : String(c.broadcastRatePkr);
-                    const capDraft = capDrafts[c.id] ?? '';
-                    const savedCap = c.dailyMessageCap === null ? '' : String(c.dailyMessageCap);
-                    const health = healthByCollege[c.id];
-                    return (
-                      <TableRow key={c.id}>
-                        <TableCell>
-                          <div className="font-medium text-foreground">{c.name}</div>
-                          <div className="text-xs text-muted-foreground">{c.ownerEmail ?? '—'}</div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col items-start gap-1">
-                            <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
-                            {c.sendingPaused && (
-                              <Badge variant="destructive" className="gap-1 text-[10px]">
-                                <ShieldAlert className="h-3 w-3" />
-                                {t('sendingPausedBadge')}
-                              </Badge>
-                            )}
-                            {c.sendingPaused && c.sendingPauseReason && (
-                              <p className="max-w-44 text-[11px] text-muted-foreground">
-                                {c.sendingPauseReason}
-                              </p>
-                            )}
-                            {c.deletionStarted && (
-                              <p className="mt-1 text-xs text-muted-foreground">{t('deletionPending')}</p>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">{c.members}</TableCell>
-                        <TableCell className="text-right tabular-nums">{c.contacts}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {onShowBroadcasts ? (
-                            <button
-                              type="button"
-                              className="text-primary underline-offset-2 hover:underline"
-                              title={t('showCampaigns', { college: c.name })}
-                              onClick={() => onShowBroadcasts(c.id)}
-                            >
-                              {c.broadcasts}
-                            </button>
-                          ) : (
-                            c.broadcasts
-                          )}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          <div className="space-y-1">
-                            <div>
-                              {c.whatsapp
-                                ? c.whatsapp.connected
-                                  ? t('waConnected', { tail: c.whatsapp.phoneNumberIdTail })
-                                  : t('waDisconnected')
-                                : t('waNone')}
-                            </div>
-                            {c.quota && (
-                              <p className="text-xs text-muted-foreground tabular-nums">
-                                {t('quotaSummary', {
-                                  used: c.quota.used,
-                                  cap: c.quota.cap,
-                                  meta: c.quota.metaCap !== null ? String(c.quota.metaCap) : '250*',
-                                })}
-                              </p>
-                            )}
-                            {c.whatsapp?.connected && (
-                              <div className="flex items-center gap-1.5">
-                                {health && health !== 'loading' && health !== 'error' ? (
-                                  <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onClick={() => void load()} disabled={loading}>
+                <RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+                {t('refresh')}
+              </Button>
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="h-4 w-4" />
+                {t('newCollege')}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative w-full lg:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('searchCollegesPlaceholder')}
+                className="h-9 pr-8 pl-9"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label={t('clearFilters')}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filterChips.map((chip) => {
+                const active = filter === chip.key;
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => setFilter(chip.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    <span>{chip.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                        active ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {filteredColleges === null ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="flex items-center justify-center p-12 text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" />
+          </CardContent>
+        </Card>
+      ) : colleges && colleges.length === 0 ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="p-10 text-center text-sm text-muted-foreground">
+            {t('empty')}
+          </CardContent>
+        </Card>
+      ) : filteredColleges.length === 0 ? (
+        <Card className="border-border bg-card shadow-xs">
+          <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
+            <p className="text-sm text-muted-foreground">{t('noMatchingColleges')}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setFilter('all');
+              }}
+            >
+              {t('clearFilters')}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-5">
+          {filteredColleges.map((c) => {
+            const busy = busyId === c.id;
+            const draft = rateDrafts[c.id] ?? '';
+            const savedRate = c.broadcastRatePkr === null ? '' : String(c.broadcastRatePkr);
+            const capDraft = capDrafts[c.id] ?? '';
+            const savedCap = c.dailyMessageCap === null ? '' : String(c.dailyMessageCap);
+            const health = healthByCollege[c.id];
+
+            const quotaPct =
+              c.quota && c.quota.cap > 0
+                ? Math.min(100, Math.round((c.quota.used / c.quota.cap) * 100))
+                : 0;
+            const quotaBarColor =
+              quotaPct >= 100
+                ? 'bg-destructive'
+                : quotaPct >= 80
+                  ? 'bg-amber-500'
+                  : 'bg-primary';
+
+            const cardBorder = c.sendingPaused
+              ? 'border-destructive/40'
+              : c.status === 'pending'
+                ? 'border-amber-500/40'
+                : 'border-border';
+
+            return (
+              <Card
+                key={c.id}
+                className={`${cardBorder} bg-card overflow-hidden shadow-xs transition-shadow hover:shadow-sm`}
+              >
+                {/* Zone 1: Header Band — Identity, Status Badges, Access & Lifecycle Actions */}
+                <div className="flex flex-col gap-4 border-b border-border bg-muted/25 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+                  <div className="flex min-w-0 items-start gap-3.5">
+                    <span className="bg-primary/12 text-primary ring-primary/20 flex size-11 shrink-0 items-center justify-center rounded-xl text-base font-bold ring-1">
+                      {getInitial(c.name)}
+                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-foreground sm:text-lg">
+                          {c.name}
+                        </h3>
+                        <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
+                        {c.sendingPaused && (
+                          <Badge variant="destructive" className="gap-1">
+                            <ShieldAlert className="size-3" />
+                            {t('sendingPausedBadge')}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="truncate text-sm text-muted-foreground">
+                        {c.ownerName ? `${c.ownerName} · ` : ''}
+                        {c.ownerEmail ?? '—'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onShowBroadcasts && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onShowBroadcasts(c.id)}
+                      >
+                        <Megaphone className="size-3.5" />
+                        {t('tabCampaigns')}
+                      </Button>
+                    )}
+                    {onShowActivity && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onShowActivity(c.id)}
+                      >
+                        <Activity className="size-3.5" />
+                        {t('tabActivity')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || c.deletionStarted}
+                      onClick={() => void openDirectLogin(c)}
+                    >
+                      <LogIn className="size-3.5" />
+                      {t('directLogin')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || c.deletionStarted}
+                      onClick={() => void resetPassword(c)}
+                    >
+                      <KeyRound className="size-3.5" />
+                      {t('resetPassword')}
+                    </Button>
+
+                    {c.status === 'pending' && (
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void patch(c.id, { status: 'active' }, t('approved'))}
+                      >
+                        {t('approve')}
+                      </Button>
+                    )}
+                    {c.status !== 'suspended' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          const pending = c.status === 'pending';
+                          const action = pending ? 'decline' : 'revokeApproval';
+                          const message = pending ? 'declined' : 'approvalRevoked';
+                          if (window.confirm(t(`${action}Confirm`, { college: c.name }))) {
+                            void patch(c.id, { status: 'suspended' }, t(message));
+                          }
+                        }}
+                      >
+                        {t(c.status === 'pending' ? 'decline' : 'revokeApproval')}
+                      </Button>
+                    )}
+                    {c.status === 'suspended' && !c.deletionStarted && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void patch(c.id, { status: 'active' }, t('reactivated'))}
+                      >
+                        {t('reactivate')}
+                      </Button>
+                    )}
+                    {c.status === 'suspended' && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy || deleting}
+                        onClick={() => {
+                          setConfirmation('');
+                          setDeleteTarget(c);
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                        {t(c.deletionStarted ? 'retryDeletion' : 'deleteCollege')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Zone 2: Prominent Alert Banner when Sending is Paused or Deleting */}
+                {(c.sendingPaused || c.deletionStarted) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-destructive/20 bg-destructive/10 px-5 py-3">
+                    <div className="flex items-start gap-2.5 text-sm text-destructive">
+                      <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                      <div>
+                        {c.sendingPaused && (
+                          <p className="font-medium">
+                            {t('sendingPausedBadge')}
+                            {c.sendingPauseReason ? ` — ${c.sendingPauseReason}` : ''}
+                          </p>
+                        )}
+                        {c.deletionStarted && (
+                          <p className="text-xs">{t('deletionPending')}</p>
+                        )}
+                      </div>
+                    </div>
+                    {c.status === 'active' && !c.deletionStarted && c.sendingPaused && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        className="border-destructive/30 bg-background hover:bg-background/80"
+                        onClick={() =>
+                          void patch(c.id, { sendingPaused: false }, t('sendingResumed'))
+                        }
+                      >
+                        <Play className="size-3.5" />
+                        {t('resumeSending')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <CardContent className="space-y-5 p-5">
+                  {/* Zone 3: Usage & Connection Stat Tiles */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t('colMembers')}</p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                        {c.members.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t('colContacts')}</p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                        {c.contacts.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t('colCampaigns')}</p>
+                      {onShowBroadcasts ? (
+                        <button
+                          type="button"
+                          onClick={() => onShowBroadcasts(c.id)}
+                          title={t('showCampaigns', { college: c.name })}
+                          className="mt-1 text-xl font-semibold tabular-nums text-primary underline-offset-4 hover:underline"
+                        >
+                          {c.broadcasts.toLocaleString()}
+                        </button>
+                      ) : (
+                        <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
+                          {c.broadcasts.toLocaleString()}
+                        </p>
+                      )}
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3">
+                      <p className="text-xs font-medium text-muted-foreground">{t('colWhatsapp')}</p>
+                      <div className="mt-1.5 flex items-center gap-2 text-sm font-medium text-foreground">
+                        <span
+                          className={`inline-block size-2.5 shrink-0 rounded-full ${
+                            c.whatsapp?.connected
+                              ? 'bg-emerald-500'
+                              : c.whatsapp
+                                ? 'bg-amber-500'
+                                : 'bg-muted-foreground/40'
+                          }`}
+                          aria-hidden
+                        />
+                        <span className="truncate">
+                          {c.whatsapp
+                            ? c.whatsapp.connected
+                              ? t('waConnected', { tail: c.whatsapp.phoneNumberIdTail })
+                              : t('waDisconnected')
+                            : t('waNone')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Zone 4: Two Separated Management Panels */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {/* Panel A: WhatsApp Rating & 24h Quota */}
+                    <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-2 p-4">
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-sm font-semibold text-foreground">
+                            {t('sectionQuotaTitle')}
+                          </h4>
+                          {c.whatsapp?.connected && (
+                            <div className="flex items-center gap-1.5">
+                              {health && health !== 'loading' && health !== 'error' ? (
+                                <>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${HEALTH_STYLE[health.quality].badge}`}
+                                  >
                                     <span
-                                      className={`inline-block size-2 rounded-full ${HEALTH_DOT[health.quality]}`}
+                                      className={`inline-block size-2 rounded-full ${HEALTH_STYLE[health.quality].dot}`}
                                       aria-hidden
                                     />
                                     {t(`rating.${health.quality}`)}
@@ -389,227 +707,251 @@ export function CollegesAdmin({
                                         ? ` · ${t('ratingUnlimited')}`
                                         : ''}
                                   </span>
-                                ) : (
                                   <button
                                     type="button"
-                                    className="text-xs text-primary underline-offset-2 hover:underline disabled:opacity-50"
-                                    disabled={health === 'loading'}
+                                    aria-label={t('checkRating')}
+                                    title={t('checkRating')}
                                     onClick={() => void checkCollegeHealth(c.id)}
+                                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                                   >
-                                    {health === 'loading'
-                                      ? t('checkingRating')
-                                      : health === 'error'
-                                        ? t('ratingRetry')
-                                        : t('checkRating')}
+                                    <RefreshCw className="size-3.5" />
                                   </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <Input
-                                aria-label={t('dailyCapLabel', { college: c.name })}
-                                className="h-8 w-24"
-                                inputMode="numeric"
-                                placeholder={t('dailyCapAuto')}
-                                value={capDraft}
-                                disabled={c.deletionStarted}
-                                onChange={(e) =>
-                                  setCapDrafts((d) => ({ ...d, [c.id]: e.target.value }))
-                                }
-                              />
-                              {capDraft !== savedCap && (
+                                </>
+                              ) : (
                                 <Button
+                                  type="button"
                                   size="sm"
                                   variant="outline"
-                                  disabled={busy || c.deletionStarted}
-                                  onClick={() =>
-                                    void patch(
-                                      c.id,
-                                      { dailyMessageCap: capDraft.trim() || null },
-                                      t('dailyCapSaved'),
-                                    )
-                                  }
+                                  className="h-7 px-2.5 text-xs"
+                                  disabled={health === 'loading'}
+                                  onClick={() => void checkCollegeHealth(c.id)}
                                 >
-                                  {t('save')}
+                                  {health === 'loading' && (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  )}
+                                  {health === 'loading'
+                                    ? t('checkingRating')
+                                    : health === 'error'
+                                      ? t('ratingRetry')
+                                      : t('checkRating')}
                                 </Button>
                               )}
                             </div>
-                            <div className="flex flex-wrap gap-1">
-                              {CAP_PRESETS.map((preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  disabled={busy || c.deletionStarted}
-                                  onClick={() =>
-                                    void patch(
-                                      c.id,
-                                      { dailyMessageCap: preset },
-                                      t('dailyCapSaved'),
-                                    )
-                                  }
-                                  className={`rounded border px-1.5 py-0.5 text-[10px] tabular-nums transition-colors ${
-                                    c.dailyMessageCap === preset
-                                      ? 'border-primary bg-primary/10 text-primary'
-                                      : 'border-border text-muted-foreground hover:bg-muted'
-                                  }`}
-                                >
-                                  {preset}
-                                </button>
-                              ))}
-                              {c.dailyMessageCap !== null && (
-                                <button
-                                  type="button"
-                                  disabled={busy || c.deletionStarted}
-                                  onClick={() =>
-                                    void patch(
-                                      c.id,
-                                      { dailyMessageCap: null },
-                                      t('dailyCapSaved'),
-                                    )
-                                  }
-                                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
-                                >
-                                  {t('dailyCapAuto')}
-                                </button>
-                              )}
+                          )}
+                        </div>
+
+                        {c.quota && (
+                          <div className="space-y-1.5">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                              <div
+                                className={`h-full rounded-full transition-all ${quotaBarColor}`}
+                                style={{ width: `${quotaPct}%` }}
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                              <span>
+                                {t('quotaSummary', {
+                                  used: c.quota.used,
+                                  cap: c.quota.cap,
+                                  meta: c.quota.metaCap !== null ? String(c.quota.metaCap) : '250*',
+                                })}
+                              </span>
+                              <span className="font-medium text-foreground">
+                                {t('remainingQuota', { remaining: c.quota.remaining.toLocaleString() })}
+                              </span>
                             </div>
                           </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Input
-                              aria-label={t('rateLabel', { college: c.name })}
-                              className="h-8 w-24"
-                              inputMode="decimal"
-                              placeholder={t('ratePlaceholder')}
-                              value={draft}
-                              disabled={c.deletionStarted}
-                              onChange={(e) => setRateDrafts((d) => ({ ...d, [c.id]: e.target.value }))}
-                            />
-                            {draft !== savedRate && (
+                        )}
+                      </div>
+
+                      <div className="space-y-2.5 border-t border-border/60 pt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label
+                            htmlFor={`cap-${c.id}`}
+                            className="text-xs font-medium text-muted-foreground"
+                          >
+                            {t('colDailyCap')}
+                          </Label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {CAP_PRESETS.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                disabled={busy || c.deletionStarted}
+                                onClick={() =>
+                                  void patch(
+                                    c.id,
+                                    { dailyMessageCap: preset },
+                                    t('dailyCapSaved'),
+                                  )
+                                }
+                                className={`rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums transition-colors ${
+                                  c.dailyMessageCap === preset
+                                    ? 'border-primary bg-primary/10 text-primary'
+                                    : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={busy || c.deletionStarted || c.dailyMessageCap === null}
+                              onClick={() =>
+                                void patch(
+                                  c.id,
+                                  { dailyMessageCap: null },
+                                  t('dailyCapSaved'),
+                                )
+                              }
+                              className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                                c.dailyMessageCap === null
+                                  ? 'border-primary bg-primary/10 text-primary'
+                                  : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                              }`}
+                            >
+                              {t('dailyCapAuto')}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <Input
+                            id={`cap-${c.id}`}
+                            aria-label={t('dailyCapLabel', { college: c.name })}
+                            className="h-9 flex-1 bg-background"
+                            inputMode="numeric"
+                            placeholder={t('dailyCapAuto')}
+                            value={capDraft}
+                            disabled={c.deletionStarted}
+                            onChange={(e) =>
+                              setCapDrafts((d) => ({ ...d, [c.id]: e.target.value }))
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            variant={capDraft !== savedCap ? 'default' : 'outline'}
+                            disabled={busy || c.deletionStarted || capDraft === savedCap}
+                            onClick={() =>
+                              void patch(
+                                c.id,
+                                { dailyMessageCap: capDraft.trim() || null },
+                                t('dailyCapSaved'),
+                              )
+                            }
+                          >
+                            {t('save')}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Panel B: Outbound Sending Controls & Billing Rate */}
+                    <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-2 p-4">
+                      <div className="space-y-3">
+                        <h4 className="text-sm font-semibold text-foreground">
+                          {t('sectionControlsTitle')}
+                        </h4>
+                        <div
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 ${
+                            c.sendingPaused
+                              ? 'border-destructive/30 bg-destructive/10'
+                              : 'border-emerald-500/25 bg-emerald-500/5'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            {c.sendingPaused ? (
+                              <>
+                                <ShieldAlert className="size-4 text-destructive" />
+                                <span className="text-destructive">{t('sendingPausedBadge')}</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                                <span className="text-foreground">{t('sendingAllowedBadge')}</span>
+                              </>
+                            )}
+                          </div>
+                          {c.status === 'active' && !c.deletionStarted && (
+                            c.sendingPaused ? (
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={busy || c.deletionStarted}
+                                disabled={busy}
                                 onClick={() =>
-                                  void patch(c.id, { broadcastRatePkr: draft.trim() }, t('rateSaved'))
+                                  void patch(
+                                    c.id,
+                                    { sendingPaused: false },
+                                    t('sendingResumed'),
+                                  )
                                 }
                               >
-                                {t('save')}
+                                <Play className="size-3.5" />
+                                {t('resumeSending')}
                               </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            {c.status === 'active' && !c.deletionStarted && (
-                              c.sendingPaused ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void patch(
-                                      c.id,
-                                      { sendingPaused: false },
-                                      t('sendingResumed'),
-                                    )
-                                  }
-                                >
-                                  <Play className="h-3.5 w-3.5" />
-                                  {t('resumeSending')}
-                                </Button>
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    setPauseReasonDraft(t('pauseReasonDefault'));
-                                    setPauseTarget(c);
-                                  }}
-                                >
-                                  <Pause className="h-3.5 w-3.5" />
-                                  {t('pauseSending')}
-                                </Button>
-                              )
-                            )}
-                            {c.status === 'pending' && (
-                              <Button size="sm" disabled={busy}
-                                onClick={() => void patch(c.id, { status: 'active' }, t('approved'))}>
-                                {t('approve')}
-                              </Button>
-                            )}
-                            {c.status !== 'suspended' && (
+                            ) : (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 disabled={busy}
                                 onClick={() => {
-                                  const pending = c.status === 'pending';
-                                  const action = pending ? 'decline' : 'revokeApproval';
-                                  const message = pending ? 'declined' : 'approvalRevoked';
-                                  if (window.confirm(t(`${action}Confirm`, { college: c.name }))) {
-                                    void patch(c.id, { status: 'suspended' }, t(message));
-                                  }
+                                  setPauseReasonDraft(t('pauseReasonDefault'));
+                                  setPauseTarget(c);
                                 }}
                               >
-                                {t(c.status === 'pending' ? 'decline' : 'revokeApproval')}
+                                <Pause className="size-3.5" />
+                                {t('pauseSending')}
                               </Button>
-                            )}
-                            {c.status === 'suspended' && !c.deletionStarted && (
-                              <Button size="sm" variant="outline" disabled={busy}
-                                onClick={() => void patch(c.id, { status: 'active' }, t('reactivated'))}>
-                                {t('reactivate')}
-                              </Button>
-                            )}
-                            {c.status === 'suspended' && (
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                disabled={busy || deleting}
-                                onClick={() => {
-                                  setConfirmation('');
-                                  setDeleteTarget(c);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                                {t(c.deletionStarted ? 'retryDeletion' : 'deleteCollege')}
-                              </Button>
-                            )}
-                            {onShowActivity && (
-                              <Button size="sm" variant="ghost"
-                                aria-label={t('showActivity', { college: c.name })}
-                                title={t('showActivity', { college: c.name })}
-                                onClick={() => onShowActivity(c.id)}>
-                                <Activity className="h-4 w-4" />
-                              </Button>
-                            )}
-                            <Button size="sm" variant="ghost" disabled={busy || c.deletionStarted}
-                              aria-label={t('directLogin')} title={t('directLogin')}
-                              onClick={() => void openDirectLogin(c)}>
-                              <LogIn className="h-4 w-4" />
-                            </Button>
-                            <Button size="sm" variant="ghost" disabled={busy || c.deletionStarted}
-                              aria-label={t('resetPassword')} title={t('resetPassword')}
-                              onClick={() => void resetPassword(c)}>
-                              <KeyRound className="h-4 w-4" />
-                            </Button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 border-t border-border/60 pt-3">
+                        <Label
+                          htmlFor={`rate-${c.id}`}
+                          className="text-xs font-medium text-muted-foreground"
+                        >
+                          {t('colRate')}
+                        </Label>
+                        <div className="flex items-center gap-2">
+                          <div className="relative flex-1">
+                            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-medium text-muted-foreground">
+                              PKR
+                            </span>
+                            <Input
+                              id={`rate-${c.id}`}
+                              aria-label={t('rateLabel', { college: c.name })}
+                              className="h-9 bg-background pl-11"
+                              inputMode="decimal"
+                              placeholder={t('ratePlaceholder')}
+                              value={draft}
+                              disabled={c.deletionStarted}
+                              onChange={(e) =>
+                                setRateDrafts((d) => ({ ...d, [c.id]: e.target.value }))
+                              }
+                            />
                           </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                          <Button
+                            size="sm"
+                            variant={draft !== savedRate ? 'default' : 'outline'}
+                            disabled={busy || c.deletionStarted || draft === savedRate}
+                            onClick={() =>
+                              void patch(c.id, { broadcastRatePkr: draft.trim() }, t('rateSaved'))
+                            }
+                          >
+                            {t('save')}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       <p className="text-xs text-muted-foreground">{t('rateHint')}</p>
 
@@ -634,7 +976,7 @@ export function CollegesAdmin({
                       key={key}
                       type="button"
                       onClick={() => setPauseReasonDraft(text)}
-                      className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     >
                       {text}
                     </button>
