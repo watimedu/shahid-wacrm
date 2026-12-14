@@ -24,10 +24,42 @@ import {
   normalizeCollegeStatus,
   validateNewCollege,
 } from "@/lib/admin/colleges";
+import { decrypt } from "@/lib/whatsapp/encryption";
+import { verifyPhoneNumber } from "@/lib/whatsapp/meta-api";
 import { getWhatsAppDailyUsage } from "@/lib/whatsapp/broadcast-daily-cap";
 import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api.adminColleges");
+
+const PHONE_DISPLAY_TTL_MS = 10 * 60 * 1000;
+const phoneDisplayCache = new Map<string, { value: string; expiresAt: number }>();
+
+async function resolveDisplayPhoneNumber(
+  phoneNumberId: string,
+  encryptedAccessToken: string | null | undefined,
+): Promise<string | null> {
+  if (!phoneNumberId || !encryptedAccessToken) return null;
+  const cached = phoneDisplayCache.get(phoneNumberId);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  try {
+    const info = await verifyPhoneNumber({
+      phoneNumberId,
+      accessToken: decrypt(encryptedAccessToken),
+      signal: AbortSignal.timeout(3500),
+    });
+    const display = info.display_phone_number?.trim() || null;
+    if (display) {
+      phoneDisplayCache.set(phoneNumberId, {
+        value: display,
+        expiresAt: Date.now() + PHONE_DISPLAY_TTL_MS,
+      });
+    }
+    return display;
+  } catch {
+    return null;
+  }
+}
 
 interface AccountRow {
   id: string;
@@ -57,7 +89,7 @@ export async function GET() {
     const [accountsRes, profilesRes, waRes, limitsRes] = await Promise.all([
       admin.from("accounts").select("*").order("created_at", { ascending: true }),
       admin.from("profiles").select("user_id, email, full_name, account_id, account_role"),
-      admin.from("whatsapp_config").select("account_id, phone_number_id, status"),
+      admin.from("whatsapp_config").select("account_id, phone_number_id, access_token, status"),
       admin.from("whatsapp_broadcast_account_limits").select("account_id, daily_message_limit"),
     ]);
     if (accountsRes.error || profilesRes.error || waRes.error) {
@@ -76,10 +108,14 @@ export async function GET() {
       ((accountsRes.data ?? []) as AccountRow[]).map(async (a) => {
         const owner = profiles.find((p) => p.user_id === a.owner_user_id);
         const wa = (waRes.data ?? []).find((w) => w.account_id === a.id);
-        const [contacts, broadcasts, quota] = await Promise.all([
+        const waConnected = wa?.status === "connected";
+        const [contacts, broadcasts, quota, displayPhoneNumber] = await Promise.all([
           countFor(admin, "contacts", a.id),
           countFor(admin, "broadcasts", a.id),
           getWhatsAppDailyUsage(admin, a.id).catch(() => null),
+          waConnected && wa.phone_number_id
+            ? resolveDisplayPhoneNumber(String(wa.phone_number_id), wa.access_token)
+            : Promise.resolve(null),
         ]);
         const rate = a.broadcast_rate_pkr;
         return {
@@ -94,7 +130,11 @@ export async function GET() {
           contacts,
           broadcasts,
           whatsapp: wa
-            ? { connected: wa.status === "connected", phoneNumberIdTail: String(wa.phone_number_id).slice(-4) }
+            ? {
+                connected: waConnected,
+                phoneNumberIdTail: String(wa.phone_number_id).slice(-4),
+                displayPhoneNumber,
+              }
             : null,
           broadcastRatePkr: rate === null || rate === undefined ? null : Number(rate),
           dailyMessageCap: a.daily_message_cap ?? legacyLimits.get(a.id) ?? null,

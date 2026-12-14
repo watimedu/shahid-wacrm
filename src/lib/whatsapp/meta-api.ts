@@ -129,6 +129,7 @@ async function throwMetaError(response: Response, fallback: string): Promise<nev
 export interface VerifyPhoneNumberArgs {
   phoneNumberId: string
   accessToken: string
+  signal?: AbortSignal
 }
 
 /**
@@ -138,10 +139,11 @@ export interface VerifyPhoneNumberArgs {
 export async function verifyPhoneNumber(
   args: VerifyPhoneNumberArgs
 ): Promise<MetaPhoneInfo> {
-  const { phoneNumberId, accessToken } = args
+  const { phoneNumberId, accessToken, signal } = args
   const url = `${META_API_BASE}/${phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating,platform_type,status`
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    ...(signal ? { signal } : {}),
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)

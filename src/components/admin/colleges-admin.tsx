@@ -16,6 +16,7 @@ import {
   LogIn,
   Megaphone,
   Pause,
+  Phone,
   Play,
   Plus,
   RefreshCw,
@@ -56,7 +57,11 @@ interface College {
   members: number;
   contacts: number;
   broadcasts: number;
-  whatsapp: { connected: boolean; phoneNumberIdTail: string } | null;
+  whatsapp: {
+    connected: boolean;
+    phoneNumberIdTail: string;
+    displayPhoneNumber?: string | null;
+  } | null;
   broadcastRatePkr: number | null;
   dailyMessageCap: number | null;
   sendingPaused: boolean;
@@ -317,7 +322,8 @@ export function CollegesAdmin({
       return (
         c.name.toLowerCase().includes(query) ||
         (c.ownerEmail?.toLowerCase().includes(query) ?? false) ||
-        (c.ownerName?.toLowerCase().includes(query) ?? false)
+        (c.ownerName?.toLowerCase().includes(query) ?? false) ||
+        (c.whatsapp?.displayPhoneNumber?.toLowerCase().includes(query) ?? false)
       );
     });
   }, [colleges, filter, search]);
@@ -448,6 +454,12 @@ export function CollegesAdmin({
             const capDraft = capDrafts[c.id] ?? '';
             const savedCap = c.dailyMessageCap === null ? '' : String(c.dailyMessageCap);
             const health = healthByCollege[c.id];
+            const connectedPhone =
+              (health && health !== 'loading' && health !== 'error'
+                ? health.displayPhoneNumber
+                : null) ??
+              c.whatsapp?.displayPhoneNumber ??
+              null;
 
             const quotaPct =
               c.quota && c.quota.cap > 0
@@ -490,10 +502,21 @@ export function CollegesAdmin({
                           </Badge>
                         )}
                       </div>
-                      <p className="truncate text-sm text-muted-foreground">
-                        {c.ownerName ? `${c.ownerName} · ` : ''}
-                        {c.ownerEmail ?? '—'}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                        <span className="truncate">
+                          {c.ownerName ? `${c.ownerName} · ` : ''}
+                          {c.ownerEmail ?? '—'}
+                        </span>
+                        {connectedPhone && (
+                          <span
+                            dir="ltr"
+                            className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-0.5 text-xs font-medium whitespace-nowrap text-foreground tabular-nums"
+                          >
+                            <Phone className="size-3 text-emerald-600 dark:text-emerald-400" />
+                            {connectedPhone}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -677,6 +700,15 @@ export function CollegesAdmin({
                             : t('waNone')}
                         </span>
                       </div>
+                      {connectedPhone && (
+                        <p
+                          dir="ltr"
+                          className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-foreground tabular-nums"
+                        >
+                          <Phone className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span className="truncate">{connectedPhone}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
 
