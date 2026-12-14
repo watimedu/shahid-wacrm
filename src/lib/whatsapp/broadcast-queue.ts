@@ -56,6 +56,12 @@ export const QUEUE_BATCH_SIZE = 15;
 const FIRST_SENDS_PER_PASS = 5;
 const MIN_PACING_MS = 1200;
 const META_REQUEST_TIMEOUT_MS = 10_000;
+// Temporary sender-rating exceptions for the two approved, active campaigns.
+// The longer window leaves room for the NIPARS campaign's rolling quota.
+const SENDER_QUALITY_EXCEPTION_UNTIL = new Map([
+  ['e7b452cf-eae9-4b00-a2d6-211210c2a030', Date.parse('2026-12-17T07:00:00Z')],
+  ['0f7342d5-6e4e-41c1-9f1a-1b34fe06c49d', Date.parse('2026-12-20T07:00:00Z')],
+]);
 /** Wait before attempt 2, 3, … */
 export const RETRY_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000];
 
@@ -114,6 +120,7 @@ export interface DrainResult {
   accountId?: string;
   skipped?: 'locked' | 'not_due' | 'paused' | 'not_configured' | 'sender_unavailable' | 'quality_hold';
   qualityHold?: QualityHold;
+  senderQualityExceptionUntil?: string;
   sent: number;
   claimed: number;
   failed: number;
@@ -256,10 +263,21 @@ export async function drainBroadcast(
   const accessToken = decrypt(config.access_token);
   const resolved = await resolveTemplateRow(db, broadcast.account_id, broadcast.template_name, broadcast.template_language, { loadHeaderMedia: false });
   if (resolved.malformed) return { ...result, skipped: 'not_configured' };
+  const approvedTemplate = resolved.row?.status === 'APPROVED'
+    && resolved.row.language?.toLowerCase() === resolved.language.toLowerCase();
   // Check before leasing or updating any rows so a quality hold leaves the queue intact.
   const qualityHold = await getOutboundQualityHold(config.phone_number_id, accessToken, resolved.row, true);
-  if (qualityHold) return { ...result, skipped: 'quality_hold', qualityHold };
-  if (now() >= deadlineMs) return result;
+  let sendDeadline = deadlineMs;
+  if (qualityHold) {
+    const senderHold = qualityHold === 'phone_quality' || qualityHold === 'phone_unverified';
+    const until = senderHold && approvedTemplate && broadcast.status === 'sending'
+      ? SENDER_QUALITY_EXCEPTION_UNTIL.get(broadcastId)
+      : undefined;
+    if (until === undefined || now() >= until) return { ...result, skipped: 'quality_hold', qualityHold };
+    sendDeadline = Math.min(deadlineMs, until);
+    result.senderQualityExceptionUntil = new Date(until).toISOString();
+  }
+  if (now() >= sendDeadline) return result;
   if (!(await claimQueueLease(db, broadcastId, now()))) return { ...result, skipped: 'locked' };
 
   let senderAccount: string | null = null;
@@ -279,7 +297,7 @@ export async function drainBroadcast(
     const { data: sender, error: senderError } = await db.rpc('claim_broadcast_queue_sender', {
       p_account_id: broadcast.account_id,
       p_token: senderToken,
-      p_locked_until: new Date(deadlineMs + META_REQUEST_TIMEOUT_MS).toISOString(),
+      p_locked_until: new Date(sendDeadline + META_REQUEST_TIMEOUT_MS).toISOString(),
     }).maybeSingle();
     if (senderError) throw new Error(`sender lease claim failed: ${senderError.message}`);
     if (!sender) return { ...result, skipped: 'sender_unavailable' };
@@ -304,7 +322,7 @@ export async function drainBroadcast(
     const pacingMs = Math.ceil(1000 / sendRatePerSecond());
     const dailyCap = getDailyMessageCap();
     let lastRenew = now();
-    if (now() < deadlineMs) {
+    if (now() < sendDeadline) {
       const { data: claims, error: claimError } = await db.rpc('claim_whatsapp_batch', {
         batch_limit: deps.batchSize ?? QUEUE_BATCH_SIZE, daily_cap: dailyCap,
         p_broadcast_id: broadcastId, p_claim_token: senderToken,
@@ -324,12 +342,10 @@ export async function drainBroadcast(
       const readiness = await loadBroadcastReadiness(db, broadcast.account_id,
         [...recipientsById.values()].flatMap((row) => row.contact_id ? [row.contact_id] : []));
       const firstSendPhones = new Set<string>();
-      const approvedTemplate = resolved.row?.status === 'APPROVED'
-        && resolved.row.language?.toLowerCase() === resolved.language.toLowerCase();
       for (const claim of claimed) {
         const row = recipientsById.get(claim.id);
         if (!row) continue;
-        if (now() >= deadlineMs || isSendingPaused()) break;
+        if (now() >= sendDeadline || isSendingPaused()) break;
         if (now() - lastRenew > LEASE_RENEW_MS) {
           await setLease(db, broadcastId, new Date(now()).toISOString());
           lastRenew = now();
@@ -370,7 +386,7 @@ export async function drainBroadcast(
 
         if (preparation !== 'started') continue;
         const attempt = (row.attempt_count ?? 0) + 1;
-        if (now() >= deadlineMs) {
+        if (now() >= sendDeadline) {
           await updateRecipient(db, row.id, { attempt_started_at: null, attempt_count: attempt - 1 });
           const { error } = await db.from('whatsapp_queue_daily_usage').delete()
             .eq('recipient_id', row.id).eq('claim_token', senderToken);
@@ -384,7 +400,7 @@ export async function drainBroadcast(
           : [];
         let messageId: string | null = null;
         let lastErr: unknown = null;
-        const signal = AbortSignal.timeout(Math.max(1, Math.min(META_REQUEST_TIMEOUT_MS, deadlineMs - now())));
+        const signal = AbortSignal.timeout(Math.max(1, Math.min(META_REQUEST_TIMEOUT_MS, sendDeadline - now())));
         try {
           const res = await send({
             accountId: broadcast.account_id,
@@ -460,7 +476,7 @@ export async function drainBroadcast(
           if (rateLimited) break;
         }
 
-        await sleep(Math.min(pacingMs, Math.max(0, deadlineMs - now())));
+        await sleep(Math.min(pacingMs, Math.max(0, sendDeadline - now())));
       }
     }
 

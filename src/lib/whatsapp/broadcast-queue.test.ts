@@ -173,8 +173,9 @@ let clock = T0;
 const now = () => clock;
 const sleep = vi.fn(async (ms: number) => { clock += ms; });
 
-function world(opts: { recipients?: Partial<Row>[]; consent?: string; lockedAt?: string | null } = {}) {
+function world(opts: { broadcastId?: string; recipients?: Partial<Row>[]; consent?: string; lockedAt?: string | null } = {}) {
   const contacts: Row[] = [];
+  const broadcastId = opts.broadcastId ?? 'b1';
   const recipients: Row[] = (opts.recipients ?? [{}, {}]).map((over, i) => {
     const phone = `+92300000000${i}`;
     contacts.push({
@@ -182,14 +183,14 @@ function world(opts: { recipients?: Partial<Row>[]; consent?: string; lockedAt?:
       consent_status: opts.consent ?? 'granted',
     });
     return {
-      id: `r${i}`, broadcast_id: 'b1', contact_id: `c${i}`, status: 'pending', attempt_count: 0,
+      id: `r${i}`, broadcast_id: broadcastId, contact_id: `c${i}`, status: 'pending', attempt_count: 0,
       next_attempt_at: null, attempt_started_at: null, template_params: ['Ali'],
       created_at: `2026-10-22T09:00:0${i}Z`, ...over,
     };
   });
   const tables: Record<string, Row[]> = {
     broadcasts: [{
-      id: 'b1', account_id: 'acc', status: 'sending', scheduled_at: null, template_name: 'tpl',
+      id: broadcastId, account_id: 'acc', status: 'sending', scheduled_at: null, template_name: 'tpl',
       template_language: 'en', send_params: null, delivery_locked_at: opts.lockedAt ?? null, updated_at: 'x',
     }],
     broadcast_recipients: recipients,
@@ -295,6 +296,39 @@ describe('drainBroadcast', () => {
 
     expect(await drainBroadcast(db, 'b1', T0 + 50_000, { send, sleep, now }))
       .toMatchObject({ sent: 1, finished: true });
+  });
+
+  it.each([
+    ['e7b452cf-eae9-4b00-a2d6-211210c2a030', '2026-12-17T07:00:00Z'],
+    ['0f7342d5-6e4e-41c1-9f1a-1b34fe06c49d', '2026-12-20T07:00:00Z'],
+  ])('allows the selected campaign %s only until its sender-rating exception expires', async (broadcastId, expiry) => {
+    const { db, tables } = world({ broadcastId });
+    const send = vi.fn(async () => ({ messageId: 'wamid.exception' }));
+    const resolved = { row: { status: 'APPROVED', language: 'en' }, language: 'en', malformed: false };
+    templateBody.resolveTemplateRow.mockResolvedValueOnce(resolved).mockResolvedValueOnce(resolved);
+    getOutboundQualityHold.mockResolvedValue('phone_unverified');
+    clock = Date.parse(expiry) - 500;
+
+    expect(await drainBroadcast(db, broadcastId, clock + 50_000, { send, sleep, now }))
+      .toMatchObject({ sent: 1, remaining: 1, senderQualityExceptionUntil: new Date(expiry).toISOString() });
+    expect(await drainBroadcast(db, broadcastId, clock + 50_000, { send, sleep, now }))
+      .toMatchObject({ skipped: 'quality_hold', qualityHold: 'phone_unverified' });
+    expect(send).toHaveBeenCalledOnce();
+    expect(tables.broadcast_recipients[1]).toMatchObject({ status: 'pending', attempt_count: 0 });
+  });
+
+  it('keeps a template hold in force during a sender-rating exception', async () => {
+    const broadcastId = 'e7b452cf-eae9-4b00-a2d6-211210c2a030';
+    const { db, tables } = world({ broadcastId });
+    const send = vi.fn();
+    const resolved = { row: { status: 'PAUSED', language: 'en' }, language: 'en', malformed: false };
+    templateBody.resolveTemplateRow.mockResolvedValueOnce(resolved);
+    getOutboundQualityHold.mockResolvedValueOnce('template_unavailable');
+
+    expect(await drainBroadcast(db, broadcastId, T0 + 50_000, { send, sleep, now }))
+      .toMatchObject({ skipped: 'quality_hold', qualityHold: 'template_unavailable', claimed: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(tables.whatsapp_queue_daily_usage).toBeUndefined();
   });
 
   it('can still record an accepted send on a database awaiting its migration', async () => {
