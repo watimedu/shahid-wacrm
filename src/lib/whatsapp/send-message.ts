@@ -47,6 +47,10 @@ import {
 } from '@/lib/whatsapp/template-body';
 import { assertContactSendable } from '@/lib/whatsapp/quality-guard';
 import { getOutboundQualityHold, QUALITY_HOLD_MESSAGES, requiresOutreachConsent } from '@/lib/whatsapp/outbound-quality';
+import {
+  ACCOUNT_SENDING_PAUSED_MESSAGE,
+  getAccountSendingControl,
+} from '@/lib/whatsapp/account-sending-control';
 import { sendWithFailureRecord } from '@/lib/whatsapp/recipient-preflight';
 
 export const MEDIA_KINDS = ['image', 'video', 'document', 'audio'] as const;
@@ -286,6 +290,15 @@ export async function sendMessageToConversation(
   }
 
   const accessToken = decrypt(config.access_token);
+
+  const accountControl = await getAccountSendingControl(credentialsDb, accountId);
+  if (accountControl.paused) {
+    throw new SendMessageError(
+      'quality_guard_blocked',
+      accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE,
+      409
+    );
+  }
 
   // Self-heal legacy CBC ciphertexts. Fire-and-forget; idempotent.
   if (isLegacyFormat(config.access_token)) {

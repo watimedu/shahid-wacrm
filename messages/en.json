@@ -3283,7 +3283,8 @@
       "deleteProtected": "This college has a platform admin or a login linked to data outside the college. Deletion was blocked to protect that data.",
       "deletionInProgress": "College deletion is in progress. Retry deletion to finish it.",
       "deleteFailed": "Could not complete college deletion. Retry to continue.",
-      "ownPassword": "Change your own password from Settings → Security."
+      "ownPassword": "Change your own password from Settings → Security.",
+      "capExceedsMetaLimit": "Cannot allot {requested} messages/24h: Meta's current limit for this number is {metaCap} messages/24h."
     }
   },
   "Admin": {
@@ -3311,6 +3312,7 @@
     "colContacts": "Contacts",
     "colCampaigns": "Campaigns",
     "colWhatsapp": "WhatsApp",
+    "colDailyCap": "24h limit",
     "colRate": "PKR / message",
     "colActions": "Actions",
     "status": {
@@ -3321,6 +3323,32 @@
     "waConnected": "Connected (…{tail})",
     "waDisconnected": "Disconnected",
     "waNone": "Not connected",
+    "quotaSummary": "24h: {used} used / {cap} cap (Meta: {meta})",
+    "checkRating": "Check rating",
+    "checkingRating": "Checking…",
+    "ratingRetry": "Retry rating",
+    "ratingUnlimited": "Unlimited",
+    "rating": {
+      "GREEN": "Green",
+      "YELLOW": "Yellow",
+      "RED": "Red",
+      "UNKNOWN": "Unknown"
+    },
+    "dailyCapLabel": "24h message limit for {college}",
+    "dailyCapAuto": "Auto",
+    "dailyCapSaved": "24h message limit saved",
+    "sendingPausedBadge": "Sending paused",
+    "pauseSending": "Pause sending",
+    "resumeSending": "Resume sending",
+    "sendingPausedToast": "Sending paused for this college",
+    "sendingResumed": "Sending resumed for this college",
+    "pauseSendingTitle": "Pause sending for {college}?",
+    "pauseSendingDesc": "Temporarily stops all broadcasts and WhatsApp sends for this college until you resume it.",
+    "pauseReasonLabel": "Reason (shown internally or on block)",
+    "pauseReasonDefault": "Temporary hold — WhatsApp number quality is Red / Low",
+    "pausePresetRed": "Number quality is Red",
+    "pausePresetLow": "Low quality rating",
+    "pausePresetHold": "Temporary admin hold",
     "rateLabel": "PKR rate per message for {college}",
     "ratePlaceholder": "Not set",
     "rateSaved": "Rate saved",

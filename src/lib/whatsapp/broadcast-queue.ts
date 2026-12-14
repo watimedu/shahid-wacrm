@@ -39,6 +39,7 @@ import {
   isValidE164,
   sanitizePhoneForMeta,
 } from '@/lib/whatsapp/phone-utils';
+import { getAccountSendingControl } from '@/lib/whatsapp/account-sending-control';
 import { getDailyMessageCap } from '@/lib/whatsapp/broadcast-daily-cap';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import { ensureTemplateHeaderMedia } from '@/lib/whatsapp/template-header-media';
@@ -246,6 +247,8 @@ export async function drainBroadcast(
     .maybeSingle();
   if (bcErr || !broadcast) throw new Error(`broadcast ${broadcastId} not loadable`);
   result.accountId = broadcast.account_id;
+  const accountControl = await getAccountSendingControl(db, broadcast.account_id);
+  if (accountControl.paused) return { ...result, skipped: 'paused' };
   if (broadcast.status === 'scheduled') {
     if (broadcast.scheduled_at && Date.parse(broadcast.scheduled_at) > now()) {
       return { ...result, skipped: 'not_due' };

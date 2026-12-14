@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { supabaseServiceRole } from '@/lib/supabase/admin';
 import { isSendingPaused } from '@/lib/whatsapp/broadcast-queue';
+import { getAccountSendingControl } from '@/lib/whatsapp/account-sending-control';
 import { getWhatsAppDailyUsageSnapshot } from '@/lib/whatsapp/broadcast-daily-cap';
 import { loadDeliveryPlans } from '@/lib/whatsapp/delivery-forecast';
 import { EMPTY_DELIVERY_PLAN } from '@/lib/whatsapp/delivery-plan';
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
       sender,
       dailyUsage,
       deliveryPlans,
+      accountControl,
     ] = await Promise.all([
       queueCount().eq('status', 'pending'),
       queueCount().eq('status', 'processing'),
@@ -94,6 +96,7 @@ export async function GET(request: Request) {
         .maybeSingle(),
       getWhatsAppDailyUsageSnapshot(admin, accountId),
       loadDeliveryPlans(admin).catch(() => null),
+      getAccountSendingControl(admin, accountId),
     ]);
     for (const result of [
       pending,
@@ -122,7 +125,7 @@ export async function GET(request: Request) {
     const deliveryPlan = deliveryPlans ? (deliveryPlans.campaigns.get(id) ?? EMPTY_DELIVERY_PLAN) : null;
     const forecastNextStartAt =
       deliveryPlan?.days.find((day) => Date.parse(day.startsAt) > nowMs)?.startsAt ?? null;
-    const globallyPaused = isSendingPaused();
+    const globallyPaused = isSendingPaused() || accountControl.paused;
     const scheduleInput = {
       nowMs,
       campaignStatus: campaign.status,

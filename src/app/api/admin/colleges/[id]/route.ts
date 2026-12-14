@@ -9,6 +9,8 @@ import { NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/auth/platform-admin";
 import { ForbiddenError, toErrorResponse } from "@/lib/auth/account";
 import { normalizeCollegeStatus, validateCollegeUpdate } from "@/lib/admin/colleges";
+import { getWhatsAppDailyUsage } from "@/lib/whatsapp/broadcast-daily-cap";
+import { readWhatsAppPortfolioQuota } from "@/lib/whatsapp/portfolio-quota-sync";
 import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api.adminColleges");
@@ -27,6 +29,51 @@ export async function PATCH(
     const parsed = validateCollegeUpdate(body);
     if (!parsed.ok) {
       return NextResponse.json({ error: t("invalidField", { field: parsed.field }) }, { status: 400 });
+    }
+
+    if (typeof parsed.value.daily_message_cap === "number") {
+      let usage = await getWhatsAppDailyUsage(admin, id).catch(() => null);
+      if (parsed.value.daily_message_cap > 250 && (!usage?.verified || !usage.metaCap || usage.metaCap <= 250)) {
+        const { data: waCfg } = await admin
+          .from("whatsapp_config")
+          .select("account_id, phone_number_id, waba_id, access_token, status")
+          .eq("account_id", id)
+          .maybeSingle();
+        if (waCfg && waCfg.status === "connected" && waCfg.phone_number_id && waCfg.waba_id) {
+          const live = await readWhatsAppPortfolioQuota(
+            {
+              account_id: id,
+              phone_number_id: String(waCfg.phone_number_id),
+              waba_id: String(waCfg.waba_id),
+              access_token: String(waCfg.access_token),
+            },
+            AbortSignal.timeout(5_000),
+          ).catch(() => null);
+          if (live) {
+            await admin.rpc("record_whatsapp_portfolio_quota", {
+              p_account_id: id,
+              p_phone_number_id: String(waCfg.phone_number_id),
+              p_waba_id: String(waCfg.waba_id),
+              p_portfolio_id: live.portfolioId,
+              p_meta_cap: live.metaCap,
+              p_waba_name: live.wabaName,
+            });
+            usage = await getWhatsAppDailyUsage(admin, id).catch(() => usage);
+          }
+        }
+      }
+      const metaCeiling = usage?.metaCap ?? 250;
+      if (parsed.value.daily_message_cap > metaCeiling) {
+        return NextResponse.json(
+          {
+            error: t("capExceedsMetaLimit", {
+              requested: parsed.value.daily_message_cap,
+              metaCap: metaCeiling,
+            }),
+          },
+          { status: 400 },
+        );
+      }
     }
 
     const { data, error } = await admin
@@ -52,6 +99,10 @@ export async function PATCH(
         : NextResponse.json({ error: t("notFound") }, { status: 404 });
     }
 
+    if ("daily_message_cap" in parsed.value && parsed.value.daily_message_cap === null) {
+      await admin.from("whatsapp_broadcast_account_limits").delete().eq("account_id", id);
+    }
+
     return NextResponse.json({
       college: {
         id: data.id,
@@ -61,6 +112,9 @@ export async function PATCH(
           data.broadcast_rate_pkr === null || data.broadcast_rate_pkr === undefined
             ? null
             : Number(data.broadcast_rate_pkr),
+        dailyMessageCap: data.daily_message_cap ?? null,
+        sendingPaused: Boolean(data.sending_paused),
+        sendingPauseReason: data.sending_pause_reason ?? null,
       },
     });
   } catch (err) {

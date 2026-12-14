@@ -119,7 +119,7 @@ function fakeDb(tables: Record<string, Row[]>, optimizedSends = true) {
       let returning = false;
       let limitN = Infinity;
       const orders: string[] = [];
-      const rowsOf = () => (tables[table] ??= []);
+      const rowsOf = () => tables[table] ?? [];
       const project = (r: Row): Row => {
         if (!cols.includes('contact:contacts')) return r;
         const contact = (tables.contacts ?? []).find((c) => c.id === r.contact_id) ?? null;
@@ -525,6 +525,20 @@ describe('drainBroadcast', () => {
     expect(res.sent).toBe(2);
     expect(res).toMatchObject({ remaining: 1, finished: false });
     expect(tables.broadcasts[0]).toMatchObject({ status: 'sending', delivery_locked_at: null });
+  });
+
+  it('skips sending when the account is temporarily paused by platform admin', async () => {
+    const tables = {
+      accounts: [{ id: 'a1', status: 'active', sending_paused: true, sending_pause_reason: 'Number is Red' }],
+      broadcasts: [{ id: 'b1', account_id: 'a1', status: 'sending', template_name: 't', template_language: 'en' }],
+      broadcast_recipients: [{ id: 'r1', broadcast_id: 'b1', contact_id: 'c1', status: 'pending', attempt_count: 0 }],
+    };
+    const send = vi.fn();
+    await expect(drainBroadcast(fakeDb(tables), 'b1', T0 + 50_000, { send })).resolves.toMatchObject({
+      skipped: 'paused',
+      sent: 0,
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('sends nothing while BROADCAST_SENDING_PAUSED=true', async () => {

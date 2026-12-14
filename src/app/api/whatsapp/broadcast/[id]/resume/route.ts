@@ -18,6 +18,7 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from '@/lib/rate-limit';
+import { getAccountSendingControl } from '@/lib/whatsapp/account-sending-control';
 import { getT } from '@/lib/i18n/translate';
 import { startQueuePass } from '@/lib/whatsapp/start-broadcast-queue';
 
@@ -60,6 +61,15 @@ export async function POST(
       return NextResponse.json({ error: 'Sending is stopped for this broadcast' }, { status: 409 });
     }
 
+    const admin = supabaseAdmin();
+    const accountControl = await getAccountSendingControl(admin, accountId);
+    if (accountControl.paused) {
+      return NextResponse.json(
+        { error: accountControl.reason ?? 'Sending is temporarily paused for this account by the platform administrator' },
+        { status: 409 },
+      );
+    }
+
     // Claim BEFORE planning. Two clicks on Resume, or a click while an
     // earlier pass is still running, would otherwise both build a plan
     // from the same 'pending' rows and message everyone twice — and a
@@ -84,7 +94,6 @@ export async function POST(
       scope
     );
 
-    const admin = supabaseAdmin();
     const { data: requeued, error: requeueError } = await admin.rpc('requeue_broadcast_recipients', {
       p_account_id: accountId,
       p_broadcast_id: id,

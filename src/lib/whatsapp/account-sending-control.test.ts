@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { getAccountSendingControl } from './account-sending-control';
+
+function mockDb(row: Record<string, unknown> | null, error: unknown = null) {
+  return {
+    from: () => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => ({ data: row, error }),
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe('getAccountSendingControl', () => {
+  it('returns unpaused defaults when row is absent or active', async () => {
+    await expect(getAccountSendingControl(mockDb(null), 'a-1')).resolves.toEqual({
+      paused: false,
+      reason: null,
+      dailyMessageCap: null,
+    });
+    await expect(
+      getAccountSendingControl(
+        mockDb({ status: 'active', sending_paused: false, sending_pause_reason: null, daily_message_cap: 200 }),
+        'a-1',
+      ),
+    ).resolves.toEqual({
+      paused: false,
+      reason: null,
+      dailyMessageCap: 200,
+    });
+  });
+
+  it('marks sending paused when sending_paused is true or account is inactive', async () => {
+    await expect(
+      getAccountSendingControl(
+        mockDb({ status: 'active', sending_paused: true, sending_pause_reason: '  Red quality  ', daily_message_cap: 100 }),
+        'a-1',
+      ),
+    ).resolves.toEqual({
+      paused: true,
+      reason: 'Red quality',
+      dailyMessageCap: 100,
+    });
+
+    await expect(
+      getAccountSendingControl(
+        mockDb({ status: 'suspended', sending_paused: false, sending_pause_reason: null, daily_message_cap: null }),
+        'a-1',
+      ),
+    ).resolves.toEqual({
+      paused: true,
+      reason: null,
+      dailyMessageCap: null,
+    });
+  });
+});

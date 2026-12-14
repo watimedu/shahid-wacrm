@@ -34,12 +34,19 @@ export interface CollegeUpdate {
   name?: string;
   status?: CollegeStatus;
   broadcast_rate_pkr?: number | null;
+  daily_message_cap?: number | null;
+  sending_paused?: boolean;
+  sending_pause_reason?: string | null;
 }
+
+const MAX_DAILY_MESSAGE_CAP = 1_000_000;
+const MAX_PAUSE_REASON_LEN = 300;
 
 /**
  * Validate a PATCH body. `broadcastRatePkr` accepts a number/string
  * rate, or null / '' to clear it ("not configured" — sending then stays
- * blocked by the cost-preview guard).
+ * blocked by the cost-preview guard). `dailyMessageCap` accepts an integer
+ * between 1 and 1,000,000, or null / '' to fall back to Meta/default cap.
  */
 export function validateCollegeUpdate(body: unknown): ValidationResult<CollegeUpdate> {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -61,6 +68,37 @@ export function validateCollegeUpdate(body: unknown): ValidationResult<CollegeUp
       const parsed = parseBroadcastRate(String(raw));
       if (parsed === null) return { ok: false, field: 'broadcastRatePkr' };
       out.broadcast_rate_pkr = parsed;
+    }
+  }
+  if ('dailyMessageCap' in b) {
+    const raw = b.dailyMessageCap;
+    if (raw === null || raw === '') {
+      out.daily_message_cap = null;
+    } else {
+      const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : NaN;
+      if (!Number.isInteger(num) || num < 1 || num > MAX_DAILY_MESSAGE_CAP) {
+        return { ok: false, field: 'dailyMessageCap' };
+      }
+      out.daily_message_cap = num;
+    }
+  }
+  if ('sendingPaused' in b) {
+    if (typeof b.sendingPaused !== 'boolean') return { ok: false, field: 'sendingPaused' };
+    out.sending_paused = b.sendingPaused;
+    if (!b.sendingPaused && !('sendingPauseReason' in b)) {
+      out.sending_pause_reason = null;
+    }
+  }
+  if ('sendingPauseReason' in b) {
+    const raw = b.sendingPauseReason;
+    if (raw === null || raw === '') {
+      out.sending_pause_reason = null;
+    } else if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed.length > MAX_PAUSE_REASON_LEN) return { ok: false, field: 'sendingPauseReason' };
+      out.sending_pause_reason = trimmed || null;
+    } else {
+      return { ok: false, field: 'sendingPauseReason' };
     }
   }
   if (Object.keys(out).length === 0) return { ok: false, field: 'body' };

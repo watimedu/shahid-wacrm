@@ -24,6 +24,7 @@ import {
   normalizeCollegeStatus,
   validateNewCollege,
 } from "@/lib/admin/colleges";
+import { getWhatsAppDailyUsage } from "@/lib/whatsapp/broadcast-daily-cap";
 import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api.adminColleges");
@@ -35,6 +36,9 @@ interface AccountRow {
   owner_user_id: string;
   created_at: string;
   broadcast_rate_pkr?: number | string | null;
+  daily_message_cap?: number | null;
+  sending_paused?: boolean | null;
+  sending_pause_reason?: string | null;
   deletion_started_at?: string | null;
 }
 
@@ -50,10 +54,11 @@ export async function GET() {
   try {
     const { admin } = await requirePlatformAdmin();
 
-    const [accountsRes, profilesRes, waRes] = await Promise.all([
+    const [accountsRes, profilesRes, waRes, limitsRes] = await Promise.all([
       admin.from("accounts").select("*").order("created_at", { ascending: true }),
       admin.from("profiles").select("user_id, email, full_name, account_id, account_role"),
       admin.from("whatsapp_config").select("account_id, phone_number_id, status"),
+      admin.from("whatsapp_broadcast_account_limits").select("account_id, daily_message_limit"),
     ]);
     if (accountsRes.error || profilesRes.error || waRes.error) {
       console.error("[admin/colleges GET]", accountsRes.error ?? profilesRes.error ?? waRes.error);
@@ -61,13 +66,20 @@ export async function GET() {
     }
 
     const profiles = profilesRes.data ?? [];
+    const legacyLimits = new Map(
+      ((limitsRes.data ?? []) as { account_id: string; daily_message_limit: number }[]).map((row) => [
+        row.account_id,
+        row.daily_message_limit,
+      ]),
+    );
     const colleges = await Promise.all(
       ((accountsRes.data ?? []) as AccountRow[]).map(async (a) => {
         const owner = profiles.find((p) => p.user_id === a.owner_user_id);
         const wa = (waRes.data ?? []).find((w) => w.account_id === a.id);
-        const [contacts, broadcasts] = await Promise.all([
+        const [contacts, broadcasts, quota] = await Promise.all([
           countFor(admin, "contacts", a.id),
           countFor(admin, "broadcasts", a.id),
+          getWhatsAppDailyUsage(admin, a.id).catch(() => null),
         ]);
         const rate = a.broadcast_rate_pkr;
         return {
@@ -85,6 +97,10 @@ export async function GET() {
             ? { connected: wa.status === "connected", phoneNumberIdTail: String(wa.phone_number_id).slice(-4) }
             : null,
           broadcastRatePkr: rate === null || rate === undefined ? null : Number(rate),
+          dailyMessageCap: a.daily_message_cap ?? legacyLimits.get(a.id) ?? null,
+          sendingPaused: Boolean(a.sending_paused),
+          sendingPauseReason: a.sending_pause_reason ?? null,
+          quota,
         };
       }),
     );

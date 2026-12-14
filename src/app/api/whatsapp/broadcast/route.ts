@@ -6,6 +6,10 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body'
 import { getOutboundQualityHold, QUALITY_HOLD_MESSAGES } from '@/lib/whatsapp/outbound-quality'
+import {
+  ACCOUNT_SENDING_PAUSED_MESSAGE,
+  getAccountSendingControl,
+} from '@/lib/whatsapp/account-sending-control'
 import { RECIPIENT_PREFLIGHT_MESSAGES } from '@/lib/whatsapp/recipient-preflight'
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils'
 import {
@@ -122,7 +126,16 @@ export async function POST(request: Request) {
       )
     }
 
-    const { data: config, error: configError } = await supabaseServiceRole()
+    const admin = supabaseServiceRole()
+    const accountControl = await getAccountSendingControl(admin, accountId)
+    if (accountControl.paused) {
+      return NextResponse.json(
+        { error: accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE },
+        { status: 409 },
+      )
+    }
+
+    const { data: config, error: configError } = await admin
       .from('whatsapp_config')
       .select('*')
       .eq('account_id', accountId)

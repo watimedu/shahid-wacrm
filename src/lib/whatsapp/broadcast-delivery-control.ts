@@ -1,6 +1,10 @@
 import { after, NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import {
+  ACCOUNT_SENDING_PAUSED_MESSAGE,
+  getAccountSendingControl,
+} from '@/lib/whatsapp/account-sending-control';
 import { startQueuePass } from '@/lib/whatsapp/start-broadcast-queue';
 
 export type BroadcastDeliveryAction = 'pause' | 'resume' | 'cancel' | 'delete';
@@ -18,6 +22,15 @@ export async function performBroadcastDeliveryAction({
   broadcastId: string;
   action: BroadcastDeliveryAction;
 }) {
+  if (action === 'resume') {
+    const accountControl = await getAccountSendingControl(admin, accountId);
+    if (accountControl.paused) {
+      return NextResponse.json(
+        { error: accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE },
+        { status: 409 },
+      );
+    }
+  }
   const { data: state, error } = await admin.rpc('control_broadcast_delivery', {
     p_account_id: accountId, p_broadcast_id: broadcastId, p_action: action,
   });

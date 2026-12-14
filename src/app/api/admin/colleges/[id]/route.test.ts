@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DELETE } from './route';
+import { DELETE, PATCH } from './route';
 import { ForbiddenError } from '@/lib/auth/account';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
 
+const quotaMocks = vi.hoisted(() => ({
+  getWhatsAppDailyUsage: vi.fn(),
+  readWhatsAppPortfolioQuota: vi.fn(),
+}));
+
 vi.mock('@/lib/auth/platform-admin', () => ({ requirePlatformAdmin: vi.fn() }));
+vi.mock('@/lib/whatsapp/broadcast-daily-cap', () => ({
+  getWhatsAppDailyUsage: quotaMocks.getWhatsAppDailyUsage,
+}));
+vi.mock('@/lib/whatsapp/portfolio-quota-sync', () => ({
+  readWhatsAppPortfolioQuota: quotaMocks.readWhatsAppPortfolioQuota,
+}));
 
 const rpc = vi.fn();
 const remove = vi.fn();
@@ -31,6 +42,10 @@ beforeEach(() => {
     admin: { rpc, storage: { from: bucket } },
   } as unknown as Awaited<ReturnType<typeof requirePlatformAdmin>>);
   remove.mockResolvedValue({ error: null });
+  quotaMocks.getWhatsAppDailyUsage.mockReset().mockResolvedValue({
+    used: 10, cap: 240, remaining: 230, verified: true, metaCap: 250,
+  });
+  quotaMocks.readWhatsAppPortfolioQuota.mockReset().mockResolvedValue(null);
 });
 
 describe('permanently deleting a suspended college', () => {
@@ -86,5 +101,130 @@ describe('permanently deleting a suspended college', () => {
 
     expect((await deleteCollege()).status).toBe(502);
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PATCH /api/admin/colleges/[id] sending quota and pause controls', () => {
+  function makePatchAdmin(updatedRow: Record<string, unknown>, waCfg: Record<string, unknown> | null = null) {
+    const updateCalls: Record<string, unknown>[] = [];
+    const from = (table: string) => {
+      if (table === 'accounts') {
+        const chain = {
+          update: (payload: Record<string, unknown>) => {
+            updateCalls.push(payload);
+            return chain;
+          },
+          eq: () => chain,
+          is: () => chain,
+          select: () => chain,
+          maybeSingle: async () => ({ data: { id, name: 'Zohra', status: 'active', broadcast_rate_pkr: null, ...updatedRow }, error: null }),
+        };
+        return chain;
+      }
+      if (table === 'whatsapp_config') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({ data: waCfg, error: null }),
+        };
+        return chain;
+      }
+      throw new Error(`Unexpected table ${table}`);
+    };
+    return { admin: { from, rpc }, updateCalls };
+  }
+
+  it('allows setting dailyMessageCap within Meta limit and pausing sending', async () => {
+    const { admin, updateCalls } = makePatchAdmin({
+      daily_message_cap: 200,
+      sending_paused: true,
+      sending_pause_reason: 'Number is Red',
+    });
+    vi.mocked(requirePlatformAdmin).mockResolvedValueOnce({
+      userId: 'platform-admin',
+      admin,
+    } as unknown as Awaited<ReturnType<typeof requirePlatformAdmin>>);
+
+    const res = await PATCH(
+      new Request(`https://example.org/api/admin/colleges/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dailyMessageCap: 200,
+          sendingPaused: true,
+          sendingPauseReason: 'Number is Red',
+        }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(updateCalls[0]).toEqual({
+      daily_message_cap: 200,
+      sending_paused: true,
+      sending_pause_reason: 'Number is Red',
+    });
+    await expect(res.json()).resolves.toMatchObject({
+      college: {
+        dailyMessageCap: 200,
+        sendingPaused: true,
+        sendingPauseReason: 'Number is Red',
+      },
+    });
+  });
+
+  it('rejects a dailyMessageCap above Meta policy limit', async () => {
+    const { admin, updateCalls } = makePatchAdmin({});
+    vi.mocked(requirePlatformAdmin).mockResolvedValueOnce({
+      userId: 'platform-admin',
+      admin,
+    } as unknown as Awaited<ReturnType<typeof requirePlatformAdmin>>);
+
+    const res = await PATCH(
+      new Request(`https://example.org/api/admin/colleges/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dailyMessageCap: 500 }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(updateCalls).toHaveLength(0);
+  });
+
+  it('allows 500 when live Meta check verifies a higher tier', async () => {
+    const { admin, updateCalls } = makePatchAdmin({ daily_message_cap: 500 });
+    quotaMocks.getWhatsAppDailyUsage
+      .mockResolvedValueOnce({ used: 0, cap: 240, remaining: 240, verified: false, metaCap: null })
+      .mockResolvedValueOnce({ used: 0, cap: 1000, remaining: 1000, verified: true, metaCap: 1000 });
+    quotaMocks.readWhatsAppPortfolioQuota.mockResolvedValueOnce({
+      portfolioId: '999',
+      metaCap: 1000,
+      wabaName: 'Zohra WABA',
+    });
+    const adminWithWa = makePatchAdmin(
+      { daily_message_cap: 500 },
+      { account_id: id, phone_number_id: '100', waba_id: '200', access_token: 'enc', status: 'connected' },
+    );
+    adminWithWa.admin.rpc.mockResolvedValue({ error: null });
+    vi.mocked(requirePlatformAdmin).mockResolvedValueOnce({
+      userId: 'platform-admin',
+      admin: adminWithWa.admin,
+    } as unknown as Awaited<ReturnType<typeof requirePlatformAdmin>>);
+
+    const res = await PATCH(
+      new Request(`https://example.org/api/admin/colleges/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dailyMessageCap: 500 }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(adminWithWa.updateCalls[0]).toEqual({ daily_message_cap: 500 });
+    void admin;
+    void updateCalls;
   });
 });

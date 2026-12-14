@@ -3283,7 +3283,8 @@
       "deleteProtected": "A instituição tem um administrador da plataforma ou um usuário ligado a dados externos. A exclusão foi bloqueada para proteger esses dados.",
       "deletionInProgress": "A exclusão está em andamento. Tente novamente para concluí-la.",
       "deleteFailed": "Não foi possível concluir a exclusão. Tente novamente para continuar.",
-      "ownPassword": "Change your own password from Settings → Security."
+      "ownPassword": "Change your own password from Settings → Security.",
+      "capExceedsMetaLimit": "Não é possível atribuir {requested} mensagens/24h: o limite atual da Meta para este número é {metaCap} mensagens/24h."
     }
   },
   "Admin": {
@@ -3311,6 +3312,7 @@
     "colContacts": "Contacts",
     "colCampaigns": "Campaigns",
     "colWhatsapp": "WhatsApp",
+    "colDailyCap": "Limite 24h",
     "colRate": "PKR / message",
     "colActions": "Actions",
     "status": {
@@ -3321,6 +3323,32 @@
     "waConnected": "Connected (…{tail})",
     "waDisconnected": "Disconnected",
     "waNone": "Not connected",
+    "quotaSummary": "24h: {used} usadas / {cap} limite (Meta: {meta})",
+    "checkRating": "Ver qualidade",
+    "checkingRating": "Verificando…",
+    "ratingRetry": "Tentar novamente",
+    "ratingUnlimited": "Ilimitado",
+    "rating": {
+      "GREEN": "Verde",
+      "YELLOW": "Amarelo",
+      "RED": "Vermelho",
+      "UNKNOWN": "Desconhecido"
+    },
+    "dailyCapLabel": "Limite de mensagens 24h para {college}",
+    "dailyCapAuto": "Auto",
+    "dailyCapSaved": "Limite de 24h salvo",
+    "sendingPausedBadge": "Envio pausado",
+    "pauseSending": "Pausar envio",
+    "resumeSending": "Retomar envio",
+    "sendingPausedToast": "Envio pausado para esta instituição",
+    "sendingResumed": "Envio retomado para esta instituição",
+    "pauseSendingTitle": "Pausar envio de {college}?",
+    "pauseSendingDesc": "Interrompe temporariamente todos os disparos e envios de WhatsApp desta instituição até que você retome.",
+    "pauseReasonLabel": "Motivo",
+    "pauseReasonDefault": "Pausa temporária — qualidade do número WhatsApp está Vermelha / Baixa",
+    "pausePresetRed": "Qualidade do número está Vermelha",
+    "pausePresetLow": "Qualidade baixa",
+    "pausePresetHold": "Pausa temporária do administrador",
     "rateLabel": "PKR rate per message for {college}",
     "ratePlaceholder": "Not set",
     "rateSaved": "Rate saved",

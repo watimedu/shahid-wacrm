@@ -8,8 +8,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Activity, Building2, KeyRound, Loader2, LogIn, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Building2, KeyRound, Loader2, LogIn, Pause, Play, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import type { PhoneHealth } from '@/lib/whatsapp/phone-health';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,7 +51,20 @@ interface College {
   broadcasts: number;
   whatsapp: { connected: boolean; phoneNumberIdTail: string } | null;
   broadcastRatePkr: number | null;
+  dailyMessageCap: number | null;
+  sendingPaused: boolean;
+  sendingPauseReason: string | null;
+  quota: { used: number; cap: number; remaining: number; verified: boolean; metaCap: number | null } | null;
 }
+
+const CAP_PRESETS = [100, 200, 250, 500] as const;
+
+const HEALTH_DOT: Record<'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN', string> = {
+  GREEN: 'bg-emerald-500',
+  YELLOW: 'bg-amber-500',
+  RED: 'bg-red-500',
+  UNKNOWN: 'bg-muted-foreground/60',
+};
 
 const STATUS_VARIANT: Record<CollegeStatus, 'default' | 'secondary' | 'destructive'> = {
   active: 'default',
@@ -85,6 +99,10 @@ export function CollegesAdmin({
   const [login, setLogin] = useState<{ title: string; login: Login } | null>(null);
   const [directLogin, setDirectLogin] = useState<DirectLoginTarget | null>(null);
   const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
+  const [capDrafts, setCapDrafts] = useState<Record<string, string>>({});
+  const [healthByCollege, setHealthByCollege] = useState<Record<string, PhoneHealth | 'loading' | 'error'>>({});
+  const [pauseTarget, setPauseTarget] = useState<College | null>(null);
+  const [pauseReasonDraft, setPauseReasonDraft] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<College | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -102,6 +120,11 @@ export function CollegesAdmin({
       setRateDrafts(
         Object.fromEntries(
           body.colleges.map((c) => [c.id, c.broadcastRatePkr === null ? '' : String(c.broadcastRatePkr)]),
+        ),
+      );
+      setCapDrafts(
+        Object.fromEntries(
+          body.colleges.map((c) => [c.id, c.dailyMessageCap === null ? '' : String(c.dailyMessageCap)]),
         ),
       );
     } catch {
@@ -219,6 +242,20 @@ export function CollegesAdmin({
     }
   }
 
+  const checkCollegeHealth = useCallback(async (collegeId: string) => {
+    setHealthByCollege((prev) => ({ ...prev, [collegeId]: 'loading' }));
+    try {
+      const res = await fetch(`/api/whatsapp/health?accountId=${encodeURIComponent(collegeId)}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error('Health lookup failed');
+      const data = (await res.json()) as PhoneHealth;
+      setHealthByCollege((prev) => ({ ...prev, [collegeId]: data }));
+    } catch {
+      setHealthByCollege((prev) => ({ ...prev, [collegeId]: 'error' }));
+    }
+  }, []);
+
   if (profileLoading) return null;
   if (!isPlatformAdmin) {
     return <p className="text-sm text-muted-foreground">{t('notAllowed')}</p>;
@@ -265,6 +302,7 @@ export function CollegesAdmin({
                     <TableHead className="text-right">{t('colContacts')}</TableHead>
                     <TableHead className="text-right">{t('colCampaigns')}</TableHead>
                     <TableHead>{t('colWhatsapp')}</TableHead>
+                    <TableHead>{t('colDailyCap')}</TableHead>
                     <TableHead>{t('colRate')}</TableHead>
                     <TableHead className="text-right">{t('colActions')}</TableHead>
                   </TableRow>
@@ -274,6 +312,9 @@ export function CollegesAdmin({
                     const busy = busyId === c.id;
                     const draft = rateDrafts[c.id] ?? '';
                     const savedRate = c.broadcastRatePkr === null ? '' : String(c.broadcastRatePkr);
+                    const capDraft = capDrafts[c.id] ?? '';
+                    const savedCap = c.dailyMessageCap === null ? '' : String(c.dailyMessageCap);
+                    const health = healthByCollege[c.id];
                     return (
                       <TableRow key={c.id}>
                         <TableCell>
@@ -281,10 +322,23 @@ export function CollegesAdmin({
                           <div className="text-xs text-muted-foreground">{c.ownerEmail ?? '—'}</div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
-                          {c.deletionStarted && (
-                            <p className="mt-1 text-xs text-muted-foreground">{t('deletionPending')}</p>
-                          )}
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge variant={STATUS_VARIANT[c.status]}>{t(`status.${c.status}`)}</Badge>
+                            {c.sendingPaused && (
+                              <Badge variant="destructive" className="gap-1 text-[10px]">
+                                <ShieldAlert className="h-3 w-3" />
+                                {t('sendingPausedBadge')}
+                              </Badge>
+                            )}
+                            {c.sendingPaused && c.sendingPauseReason && (
+                              <p className="max-w-44 text-[11px] text-muted-foreground">
+                                {c.sendingPauseReason}
+                              </p>
+                            )}
+                            {c.deletionStarted && (
+                              <p className="mt-1 text-xs text-muted-foreground">{t('deletionPending')}</p>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{c.members}</TableCell>
                         <TableCell className="text-right tabular-nums">{c.contacts}</TableCell>
@@ -303,11 +357,127 @@ export function CollegesAdmin({
                           )}
                         </TableCell>
                         <TableCell className="text-sm">
-                          {c.whatsapp
-                            ? c.whatsapp.connected
-                              ? t('waConnected', { tail: c.whatsapp.phoneNumberIdTail })
-                              : t('waDisconnected')
-                            : t('waNone')}
+                          <div className="space-y-1">
+                            <div>
+                              {c.whatsapp
+                                ? c.whatsapp.connected
+                                  ? t('waConnected', { tail: c.whatsapp.phoneNumberIdTail })
+                                  : t('waDisconnected')
+                                : t('waNone')}
+                            </div>
+                            {c.quota && (
+                              <p className="text-xs text-muted-foreground tabular-nums">
+                                {t('quotaSummary', {
+                                  used: c.quota.used,
+                                  cap: c.quota.cap,
+                                  meta: c.quota.metaCap !== null ? String(c.quota.metaCap) : '250*',
+                                })}
+                              </p>
+                            )}
+                            {c.whatsapp?.connected && (
+                              <div className="flex items-center gap-1.5">
+                                {health && health !== 'loading' && health !== 'error' ? (
+                                  <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
+                                    <span
+                                      className={`inline-block size-2 rounded-full ${HEALTH_DOT[health.quality]}`}
+                                      aria-hidden
+                                    />
+                                    {t(`rating.${health.quality}`)}
+                                    {health.limit?.kind === 'tier'
+                                      ? ` · ${health.limit.perDay.toLocaleString()}/24h`
+                                      : health.limit?.kind === 'unlimited'
+                                        ? ` · ${t('ratingUnlimited')}`
+                                        : ''}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="text-xs text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                                    disabled={health === 'loading'}
+                                    onClick={() => void checkCollegeHealth(c.id)}
+                                  >
+                                    {health === 'loading'
+                                      ? t('checkingRating')
+                                      : health === 'error'
+                                        ? t('ratingRetry')
+                                        : t('checkRating')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                aria-label={t('dailyCapLabel', { college: c.name })}
+                                className="h-8 w-24"
+                                inputMode="numeric"
+                                placeholder={t('dailyCapAuto')}
+                                value={capDraft}
+                                disabled={c.deletionStarted}
+                                onChange={(e) =>
+                                  setCapDrafts((d) => ({ ...d, [c.id]: e.target.value }))
+                                }
+                              />
+                              {capDraft !== savedCap && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy || c.deletionStarted}
+                                  onClick={() =>
+                                    void patch(
+                                      c.id,
+                                      { dailyMessageCap: capDraft.trim() || null },
+                                      t('dailyCapSaved'),
+                                    )
+                                  }
+                                >
+                                  {t('save')}
+                                </Button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {CAP_PRESETS.map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  disabled={busy || c.deletionStarted}
+                                  onClick={() =>
+                                    void patch(
+                                      c.id,
+                                      { dailyMessageCap: preset },
+                                      t('dailyCapSaved'),
+                                    )
+                                  }
+                                  className={`rounded border px-1.5 py-0.5 text-[10px] tabular-nums transition-colors ${
+                                    c.dailyMessageCap === preset
+                                      ? 'border-primary bg-primary/10 text-primary'
+                                      : 'border-border text-muted-foreground hover:bg-muted'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                              {c.dailyMessageCap !== null && (
+                                <button
+                                  type="button"
+                                  disabled={busy || c.deletionStarted}
+                                  onClick={() =>
+                                    void patch(
+                                      c.id,
+                                      { dailyMessageCap: null },
+                                      t('dailyCapSaved'),
+                                    )
+                                  }
+                                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                                >
+                                  {t('dailyCapAuto')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
@@ -336,6 +506,38 @@ export function CollegesAdmin({
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
+                            {c.status === 'active' && !c.deletionStarted && (
+                              c.sendingPaused ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void patch(
+                                      c.id,
+                                      { sendingPaused: false },
+                                      t('sendingResumed'),
+                                    )
+                                  }
+                                >
+                                  <Play className="h-3.5 w-3.5" />
+                                  {t('resumeSending')}
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setPauseReasonDraft(t('pauseReasonDefault'));
+                                    setPauseTarget(c);
+                                  }}
+                                >
+                                  <Pause className="h-3.5 w-3.5" />
+                                  {t('pauseSending')}
+                                </Button>
+                              )
+                            )}
                             {c.status === 'pending' && (
                               <Button size="sm" disabled={busy}
                                 onClick={() => void patch(c.id, { status: 'active' }, t('approved'))}>
@@ -410,6 +612,71 @@ export function CollegesAdmin({
       </Card>
 
       <p className="text-xs text-muted-foreground">{t('rateHint')}</p>
+
+      <Dialog
+        open={pauseTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !busyId) setPauseTarget(null);
+        }}
+      >
+        {pauseTarget && (
+          <DialogContent showCloseButton={!busyId} className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t('pauseSendingTitle', { college: pauseTarget.name })}</DialogTitle>
+              <DialogDescription>{t('pauseSendingDesc')}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {(['pausePresetRed', 'pausePresetLow', 'pausePresetHold'] as const).map((key) => {
+                  const text = t(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setPauseReasonDraft(text)}
+                      className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      {text}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="pause-sending-reason">{t('pauseReasonLabel')}</Label>
+                <Input
+                  id="pause-sending-reason"
+                  value={pauseReasonDraft}
+                  onChange={(e) => setPauseReasonDraft(e.target.value)}
+                  maxLength={300}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" disabled={busyId !== null} onClick={() => setPauseTarget(null)}>
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busyId !== null}
+                onClick={() => {
+                  const target = pauseTarget;
+                  void patch(
+                    target.id,
+                    {
+                      sendingPaused: true,
+                      sendingPauseReason: pauseReasonDraft.trim() || null,
+                    },
+                    t('sendingPausedToast'),
+                  ).then(() => setPauseTarget(null));
+                }}
+              >
+                {busyId === pauseTarget.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                {t('pauseSending')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
 
       <CreateCollegeDialog
         open={createOpen}

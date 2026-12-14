@@ -15,6 +15,7 @@ import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
 import { assertContactSendable } from '@/lib/whatsapp/quality-guard'
 import { sendWithFailureRecord } from '@/lib/whatsapp/recipient-preflight'
+import { ACCOUNT_SENDING_PAUSED_MESSAGE, getAccountSendingControl } from '@/lib/whatsapp/account-sending-control'
 
 const t = getT('LibErrors')
 
@@ -50,6 +51,10 @@ export async function loadAccountMetaCredentials(
     .single()
   if (configErr || !config) {
     throw new Error(t('send.notConfigured'))
+  }
+  const accountControl = await getAccountSendingControl(db, accountId)
+  if (accountControl.paused) {
+    throw new Error(accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE)
   }
   return {
     phoneNumberId: config.phone_number_id,

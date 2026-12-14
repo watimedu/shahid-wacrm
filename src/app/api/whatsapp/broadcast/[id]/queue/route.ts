@@ -19,6 +19,10 @@ import { NextResponse, after } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { SCHEDULE_ERROR_MESSAGES, checkScheduledAt } from '@/lib/broadcast-schedule';
 import { supabaseServiceRole } from '@/lib/supabase/admin';
+import {
+  ACCOUNT_SENDING_PAUSED_MESSAGE,
+  getAccountSendingControl,
+} from '@/lib/whatsapp/account-sending-control';
 import { isSendingPaused } from '@/lib/whatsapp/broadcast-queue';
 import { startQueuePass } from '@/lib/whatsapp/start-broadcast-queue';
 
@@ -67,6 +71,15 @@ export async function POST(
       return NextResponse.json({ scheduled: true, scheduledAt: check.iso }, { status: 202 });
     }
 
+    const admin = supabaseServiceRole();
+    const accountControl = await getAccountSendingControl(admin, accountId);
+    if (accountControl.paused) {
+      return NextResponse.json(
+        { error: accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE },
+        { status: 409 },
+      );
+    }
+
     if (broadcast.status !== 'sending' && broadcast.status !== 'scheduled') {
       const { data: marked, error: markErr } = await supabase
         .from('broadcasts')
@@ -80,7 +93,6 @@ export async function POST(
       return NextResponse.json({ queued: true, paused: true }, { status: 202 });
     }
 
-    const admin = supabaseServiceRole();
     after(() => startQueuePass(admin, id));
     return NextResponse.json({ queued: true }, { status: 202 });
   } catch (err) {

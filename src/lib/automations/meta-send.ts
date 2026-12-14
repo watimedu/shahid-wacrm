@@ -17,6 +17,7 @@ import { getT } from '@/lib/i18n/translate'
 import { assertContactSendable } from '@/lib/whatsapp/quality-guard'
 import { sendWithFailureRecord } from '@/lib/whatsapp/recipient-preflight'
 import { getOutboundQualityHold, QUALITY_HOLD_MESSAGES, requiresOutreachConsent } from '@/lib/whatsapp/outbound-quality'
+import { ACCOUNT_SENDING_PAUSED_MESSAGE, getAccountSendingControl } from '@/lib/whatsapp/account-sending-control'
 
 const t = getT('LibErrors')
 
@@ -161,6 +162,11 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   }
 
   const accessToken = decrypt(config.access_token)
+
+  const accountControl = await getAccountSendingControl(db, input.accountId)
+  if (accountControl.paused) {
+    throw new Error(accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE)
+  }
 
   // Local template row. A missing row is fine: the send still goes
   // out, we just can't reconstruct the text the customer saw.

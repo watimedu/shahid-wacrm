@@ -3283,7 +3283,8 @@
       "deleteProtected": "La institución tiene un administrador de la plataforma o un usuario vinculado a datos externos. Se bloqueó la eliminación para proteger esos datos.",
       "deletionInProgress": "La eliminación está en curso. Vuelve a intentarlo para terminar.",
       "deleteFailed": "No se pudo completar la eliminación. Vuelve a intentarlo para continuar.",
-      "ownPassword": "Change your own password from Settings → Security."
+      "ownPassword": "Change your own password from Settings → Security.",
+      "capExceedsMetaLimit": "No se pueden asignar {requested} mensajes/24h: el límite actual de Meta para este número es {metaCap} mensajes/24h."
     }
   },
   "Admin": {
@@ -3311,6 +3312,7 @@
     "colContacts": "Contacts",
     "colCampaigns": "Campaigns",
     "colWhatsapp": "WhatsApp",
+    "colDailyCap": "Límite 24h",
     "colRate": "PKR / message",
     "colActions": "Actions",
     "status": {
@@ -3321,6 +3323,32 @@
     "waConnected": "Connected (…{tail})",
     "waDisconnected": "Disconnected",
     "waNone": "Not connected",
+    "quotaSummary": "24h: {used} usados / {cap} límite (Meta: {meta})",
+    "checkRating": "Ver calificación",
+    "checkingRating": "Comprobando…",
+    "ratingRetry": "Reintentar",
+    "ratingUnlimited": "Ilimitado",
+    "rating": {
+      "GREEN": "Verde",
+      "YELLOW": "Amarillo",
+      "RED": "Rojo",
+      "UNKNOWN": "Desconocido"
+    },
+    "dailyCapLabel": "Límite de mensajes 24h para {college}",
+    "dailyCapAuto": "Auto",
+    "dailyCapSaved": "Límite de 24h guardado",
+    "sendingPausedBadge": "Envío en pausa",
+    "pauseSending": "Pausar envío",
+    "resumeSending": "Reanudar envío",
+    "sendingPausedToast": "Envío pausado para este centro",
+    "sendingResumed": "Envío reanudado para este centro",
+    "pauseSendingTitle": "¿Pausar envíos para {college}?",
+    "pauseSendingDesc": "Detiene temporalmente todas las difusiones y envíos de WhatsApp para este centro hasta que lo reanudes.",
+    "pauseReasonLabel": "Motivo",
+    "pauseReasonDefault": "Pausa temporal — la calidad del número es Roja / Baja",
+    "pausePresetRed": "La calidad del número es Roja",
+    "pausePresetLow": "Calificación de calidad baja",
+    "pausePresetHold": "Pausa temporal del administrador",
     "rateLabel": "PKR rate per message for {college}",
     "ratePlaceholder": "Not set",
     "rateSaved": "Rate saved",

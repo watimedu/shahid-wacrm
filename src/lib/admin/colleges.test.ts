@@ -47,6 +47,37 @@ describe('validateCollegeUpdate', () => {
   it('rejects an empty body', () => {
     expect(validateCollegeUpdate({})).toEqual({ ok: false, field: 'body' });
   });
+
+  it('validates dailyMessageCap and clears it with null or empty string', () => {
+    expect(validateCollegeUpdate({ dailyMessageCap: 100 })).toEqual({ ok: true, value: { daily_message_cap: 100 } });
+    expect(validateCollegeUpdate({ dailyMessageCap: '500' })).toEqual({ ok: true, value: { daily_message_cap: 500 } });
+    expect(validateCollegeUpdate({ dailyMessageCap: '' })).toEqual({ ok: true, value: { daily_message_cap: null } });
+    expect(validateCollegeUpdate({ dailyMessageCap: null })).toEqual({ ok: true, value: { daily_message_cap: null } });
+    expect(validateCollegeUpdate({ dailyMessageCap: 0 })).toEqual({ ok: false, field: 'dailyMessageCap' });
+    expect(validateCollegeUpdate({ dailyMessageCap: -5 })).toEqual({ ok: false, field: 'dailyMessageCap' });
+    expect(validateCollegeUpdate({ dailyMessageCap: 12.5 })).toEqual({ ok: false, field: 'dailyMessageCap' });
+  });
+
+  it('validates sendingPaused and sendingPauseReason', () => {
+    expect(
+      validateCollegeUpdate({ sendingPaused: true, sendingPauseReason: '  Number is Red  ' }),
+    ).toEqual({
+      ok: true,
+      value: { sending_paused: true, sending_pause_reason: 'Number is Red' },
+    });
+    expect(validateCollegeUpdate({ sendingPaused: false })).toEqual({
+      ok: true,
+      value: { sending_paused: false, sending_pause_reason: null },
+    });
+    expect(validateCollegeUpdate({ sendingPaused: 'yes' })).toEqual({
+      ok: false,
+      field: 'sendingPaused',
+    });
+    expect(validateCollegeUpdate({ sendingPauseReason: 'x'.repeat(301) })).toEqual({
+      ok: false,
+      field: 'sendingPauseReason',
+    });
+  });
 });
 
 describe('normalizeCollegeStatus', () => {

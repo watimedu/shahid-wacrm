@@ -3283,7 +3283,8 @@
       "deleteProtected": "이 학교에 플랫폼 관리자 또는 다른 곳의 데이터와 연결된 사용자가 있어 데이터 보호를 위해 삭제가 차단되었습니다.",
       "deletionInProgress": "학교 삭제가 진행 중입니다. 완료하려면 삭제를 다시 시도하세요.",
       "deleteFailed": "학교 삭제를 완료하지 못했습니다. 계속하려면 다시 시도하세요.",
-      "ownPassword": "Change your own password from Settings → Security."
+      "ownPassword": "Change your own password from Settings → Security.",
+      "capExceedsMetaLimit": "24시간당 {requested}개를 할당할 수 없습니다. 현재 Meta 한도는 {metaCap}개입니다."
     }
   },
   "Admin": {
@@ -3311,6 +3312,7 @@
     "colContacts": "Contacts",
     "colCampaigns": "Campaigns",
     "colWhatsapp": "WhatsApp",
+    "colDailyCap": "24시간 한도",
     "colRate": "PKR / message",
     "colActions": "Actions",
     "status": {
@@ -3321,6 +3323,32 @@
     "waConnected": "Connected (…{tail})",
     "waDisconnected": "Disconnected",
     "waNone": "Not connected",
+    "quotaSummary": "24시간: {used} 사용 / {cap} 한도 (Meta: {meta})",
+    "checkRating": "등급 확인",
+    "checkingRating": "확인 중…",
+    "ratingRetry": "다시 시도",
+    "ratingUnlimited": "무제한",
+    "rating": {
+      "GREEN": "녹색",
+      "YELLOW": "노란색",
+      "RED": "빨간색",
+      "UNKNOWN": "알 수 없음"
+    },
+    "dailyCapLabel": "{college}의 24시간 메시지 한도",
+    "dailyCapAuto": "자동",
+    "dailyCapSaved": "24시간 한도가 저장되었습니다",
+    "sendingPausedBadge": "발송 일시 중지됨",
+    "pauseSending": "발송 중지",
+    "resumeSending": "발송 재개",
+    "sendingPausedToast": "이 기관의 발송이 일시 중지되었습니다",
+    "sendingResumed": "이 기관의 발송이 재개되었습니다",
+    "pauseSendingTitle": "{college}의 발송을 중지할까요?",
+    "pauseSendingDesc": "재개할 때까지 이 기관의 모든 브로드캐스트와 WhatsApp 발송을 일시 중지합니다.",
+    "pauseReasonLabel": "사유",
+    "pauseReasonDefault": "임시 중지 — WhatsApp 번호 품질이 빨간색/낮음",
+    "pausePresetRed": "번호 품질 빨간색",
+    "pausePresetLow": "낮은 품질 등급",
+    "pausePresetHold": "관리자 임시 중지",
     "rateLabel": "PKR rate per message for {college}",
     "ratePlaceholder": "Not set",
     "rateSaved": "Rate saved",

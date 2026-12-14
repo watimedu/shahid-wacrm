@@ -19,6 +19,10 @@ import { NextResponse, after } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { SCHEDULE_ERROR_MESSAGES, checkScheduledAt } from '@/lib/broadcast-schedule';
 import { supabaseServiceRole } from '@/lib/supabase/admin';
+import {
+  ACCOUNT_SENDING_PAUSED_MESSAGE,
+  getAccountSendingControl,
+} from '@/lib/whatsapp/account-sending-control';
 import { isSendingPaused } from '@/lib/whatsapp/broadcast-queue';
 import { startQueuePass } from '@/lib/whatsapp/start-broadcast-queue';
 
@@ -72,6 +76,14 @@ export async function POST(
     }
 
     if (action === 'send_now') {
+      const admin = supabaseServiceRole();
+      const accountControl = await getAccountSendingControl(admin, accountId);
+      if (accountControl.paused) {
+        return NextResponse.json(
+          { error: accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE },
+          { status: 409 },
+        );
+      }
       const { data, error: upErr } = await supabase
         .from('broadcasts')
         .update({ status: 'sending', scheduled_at: nowIso, updated_at: nowIso })
@@ -81,7 +93,6 @@ export async function POST(
       if (upErr) return NextResponse.json({ error: 'Could not start the campaign' }, { status: 500 });
       if (!data?.length) return NextResponse.json(NOT_SCHEDULED, { status: 409 });
       if (!isSendingPaused()) {
-        const admin = supabaseServiceRole();
         after(() => startQueuePass(admin, id));
       }
       return NextResponse.json({ queued: true }, { status: 202 });
