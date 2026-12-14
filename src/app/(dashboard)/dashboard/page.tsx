@@ -48,7 +48,7 @@ function DashboardPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const range = parseOverviewRange(searchParams.get('range'))
-  const { accountId, defaultCurrency, profile } = useAuth()
+  const { accountId, defaultCurrency, profile, isPlatformAdmin } = useAuth()
 
   const [overview, setOverview] = useState<DashboardOverview | null>(null)
   const [failed, setFailed] = useState(false)
@@ -152,7 +152,7 @@ function DashboardPageInner() {
         onRangeChange={handleRangeChange}
       />
 
-      {accountId && data?.setup.whatsappConnected && (
+      {isPlatformAdmin && accountId && data?.setup.whatsappConnected && (
         <WhatsAppAnalyticsCard key={`${accountId}:${data.periodStart}:${range}`} periodStart={data.periodStart} range={range} />
       )}
 

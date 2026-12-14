@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { isUuid } from '@/lib/api/v1/pagination'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
+import { requirePlatformAdmin } from '@/lib/auth/platform-admin'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { fetchAllPages } from '@/lib/supabase/paged-query'
 import { loadWhatsAppAnalyticsConfig } from '@/lib/whatsapp/analytics-config'
@@ -15,6 +16,7 @@ function reply<T>(body: T, status = 200) {
 
 export async function GET(request: Request) {
   try {
+    await requirePlatformAdmin()
     const { supabase, accountId } = await getCurrentAccount()
     const query = new URL(request.url).searchParams
     const first = query.get('first')?.toLowerCase() ?? null

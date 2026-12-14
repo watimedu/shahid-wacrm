@@ -1,15 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ForbiddenError } from '@/lib/auth/account'
 import { MetaAnalyticsError } from '@/lib/whatsapp/meta-analytics'
 import { GET } from './route'
 
 const h = vi.hoisted(() => ({
+  requirePlatformAdmin: vi.fn(),
   from: vi.fn(), select: vi.fn(), eq: vi.fn(), not: vi.fn(), in: vi.fn(),
   loadConfig: vi.fn(), compare: vi.fn(),
 }))
 
-vi.mock('@/lib/auth/account', () => ({
-  getCurrentAccount: async () => ({ accountId: 'college-a', supabase: { from: h.from } }),
-  toErrorResponse: () => new Response(null, { status: 500 }),
+vi.mock('@/lib/auth/account', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/auth/account')>('@/lib/auth/account')
+  return {
+    ...actual,
+    getCurrentAccount: async () => ({ accountId: 'college-a', supabase: { from: h.from } }),
+  }
+})
+vi.mock('@/lib/auth/platform-admin', () => ({
+  requirePlatformAdmin: h.requirePlatformAdmin,
 }))
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: () => ({ success: true }), rateLimitResponse: vi.fn(), RATE_LIMITS: {},
@@ -27,6 +35,7 @@ const request = () => new Request(`http://localhost/api/whatsapp/analytics/templ
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.requirePlatformAdmin.mockResolvedValue({ userId: 'admin-1', admin: {} })
   h.from.mockReturnValue({ select: h.select })
   h.select.mockReturnValue({ eq: h.eq })
   h.eq.mockReturnValue({ eq: h.eq, not: h.not })
@@ -38,6 +47,13 @@ beforeEach(() => {
 })
 
 describe('Dashboard WhatsApp template comparison', () => {
+  it('rejects non-platform-admin users with 403', async () => {
+    h.requirePlatformAdmin.mockRejectedValueOnce(new ForbiddenError('Platform admin only'))
+    expect((await GET(request())).status).toBe(403)
+    expect(h.loadConfig).not.toHaveBeenCalled()
+    expect(h.compare).not.toHaveBeenCalled()
+  })
+
   it('uses only approved templates for the authenticated account and returns CRM template IDs', async () => {
     h.compare.mockResolvedValue({ lowerBlockRateId: '10002', reasons: { '10001': 'SPAM' } })
 

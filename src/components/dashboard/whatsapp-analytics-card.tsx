@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, BarChart3 } from 'lucide-react'
 import { useFormatter, useTranslations } from 'next-intl'
+import { useAuth } from '@/hooks/use-auth'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from '@/components/ui/card'
 import { ratio, type OverviewRange } from '@/lib/dashboard/overview'
@@ -13,11 +14,13 @@ import { WhatsAppTemplateFeedback } from './whatsapp-template-feedback'
 export function WhatsAppAnalyticsCard({ periodStart, range }: { periodStart: string; range: OverviewRange }) {
   const t = useTranslations('Dashboard.overview.whatsappAnalytics')
   const format = useFormatter()
+  const { isPlatformAdmin } = useAuth()
   const [snapshot, setSnapshot] = useState<WhatsAppAnalyticsResponse | 'failed' | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [showComparison, setShowComparison] = useState(false)
 
   useEffect(() => {
+    if (!isPlatformAdmin) return
     const controller = new AbortController()
     const start = Math.floor(Date.parse(periodStart) / 1000)
     fetch(`/api/whatsapp/analytics?start=${start}`, { signal: controller.signal, cache: 'no-store' })
@@ -32,8 +35,9 @@ export function WhatsAppAnalyticsCard({ periodStart, range }: { periodStart: str
         if (!controller.signal.aborted) setSnapshot('failed')
       })
     return () => controller.abort()
-  }, [periodStart, attempt])
+  }, [periodStart, attempt, isPlatformAdmin])
 
+  if (!isPlatformAdmin) return null
   if (snapshot && snapshot !== 'failed' && snapshot.state === 'disconnected') return null
   const report = snapshot === 'failed' ? null : snapshot
   const delivery = report?.delivery

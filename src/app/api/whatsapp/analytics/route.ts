@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
+import { isUuid } from '@/lib/api/v1/pagination'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
+import { requirePlatformAdmin } from '@/lib/auth/platform-admin'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadWhatsAppAnalyticsConfig } from '@/lib/whatsapp/analytics-config'
 import { decrypt } from '@/lib/whatsapp/encryption'
@@ -13,7 +15,12 @@ function reply(body: WhatsAppAnalyticsResponse) {
 
 export async function GET(request: Request) {
   try {
-    const { accountId } = await getCurrentAccount()
+    await requirePlatformAdmin()
+    const requestedAccountId = new URL(request.url).searchParams.get('accountId')
+    if (requestedAccountId && !isUuid(requestedAccountId)) {
+      return NextResponse.json({ error: 'Invalid analytics account' }, { status: 400 })
+    }
+    const accountId = requestedAccountId ?? (await getCurrentAccount()).accountId
     const start = Number(new URL(request.url).searchParams.get('start'))
     const end = Math.floor(Date.now() / 1000)
     if (!Number.isSafeInteger(start) || start <= 0 || start > end || end - start > 91 * 86_400) {
