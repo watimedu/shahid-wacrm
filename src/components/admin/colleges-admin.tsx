@@ -69,6 +69,8 @@ interface College {
   members: number;
   contacts: number;
   broadcasts: number;
+  totalDelivered?: number;
+  totalConsumed?: number;
   whatsapp: {
     connected: boolean;
     phoneNumberIdTail: string;
@@ -1043,6 +1045,20 @@ export function CollegesAdmin({
                               </Button>
                             )
                           )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background px-3.5 py-2.5 text-xs">
+                          <div className="space-y-0.5">
+                            <p className="text-muted-foreground">{t('colDelivered')}</p>
+                            <p className="text-sm font-semibold text-foreground tabular-nums">
+                              {(c.totalDelivered ?? 0).toLocaleString()}
+                            </p>
+                          </div>
+                          <div className="space-y-0.5 text-right">
+                            <p className="text-muted-foreground">Consumption (PKR 4.5/msg)</p>
+                            <p className="text-sm font-semibold text-foreground tabular-nums">
+                              PKR {(c.totalConsumed ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            </p>
+                          </div>
                         </div>
                       </div>
 

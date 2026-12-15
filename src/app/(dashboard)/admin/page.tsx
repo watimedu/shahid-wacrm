@@ -41,11 +41,13 @@ function MetricCard({
   value,
   detail,
   icon: Icon,
+  prefix = '',
 }: {
   label: string;
   value: number;
   detail: string;
   icon: typeof Building2;
+  prefix?: string;
 }) {
   return (
     <Card className="border-border bg-card overflow-hidden shadow-xs transition-colors hover:border-primary/30">
@@ -54,8 +56,9 @@ function MetricCard({
           <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
             {label}
           </p>
-          <p className="text-foreground text-3xl font-bold tracking-tight tabular-nums">
-            {value.toLocaleString()}
+          <p className="text-foreground text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+            {prefix}
+            {value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
           </p>
           <p className="text-muted-foreground text-xs">{detail}</p>
         </div>
@@ -119,12 +122,14 @@ export default function AdminPage() {
     (total, college) => total + (college.broadcasts || 0),
     0
   );
+  const totalDelivered = colleges.reduce(
+    (total, college) => total + (college.totalDelivered || 0),
+    0
+  );
   const totalConsumed = colleges.reduce(
     (total, college) => total + (college.totalConsumed || 0),
     0
   );
-
-  const totalCost = (broadcasts * 0.05).toFixed(2);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-8">
@@ -149,7 +154,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <MetricCard
           label={t('metricColleges')}
           value={colleges.length}
@@ -174,13 +179,11 @@ export default function AdminPage() {
           detail={t('metricCampaignsDetail')}
           icon={Megaphone}
         />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          label="Total Consumption (PKR)"
-          value={Number(totalCost)}
-          detail="Estimated total cost (0.05/msg)"
+          label="Total Consumption"
+          value={totalConsumed}
+          prefix="PKR "
+          detail={`${totalDelivered.toLocaleString()} delivered · PKR 4.5 / msg`}
           icon={Wallet}
         />
       </div>

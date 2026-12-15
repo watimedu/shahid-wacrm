@@ -21,6 +21,7 @@ function makeAdminMock(options: {
   accounts: Record<string, unknown>[];
   profiles: Record<string, unknown>[];
   whatsappConfigs: Record<string, unknown>[];
+  broadcastRowsByAccount?: Record<string, { delivered_count: number }[]>;
 }) {
   return {
     from: vi.fn((table: string) => {
@@ -47,8 +48,12 @@ function makeAdminMock(options: {
         };
       }
       return {
-        select: vi.fn(() => ({
-          eq: vi.fn().mockResolvedValue({ count: 3, error: null }),
+        select: vi.fn((_cols?: string, opts?: { count?: string; head?: boolean }) => ({
+          eq: vi.fn((_col: string, accountId: string) => {
+            if (opts?.head) return Promise.resolve({ count: 3, error: null });
+            const rows = options.broadcastRowsByAccount?.[accountId] ?? [];
+            return Promise.resolve({ data: rows, error: null });
+          }),
         })),
       };
     }),
@@ -91,6 +96,10 @@ describe('GET /api/admin/colleges', () => {
           { account_id: 'acc-1', phone_number_id: '1000999888777', access_token: 'enc-1', status: 'connected' },
           { account_id: 'acc-2', phone_number_id: '2000111222333', access_token: 'enc-2', status: 'connected' },
         ],
+        broadcastRowsByAccount: {
+          'acc-1': [{ delivered_count: 10 }, { delivered_count: 5 }],
+          'acc-2': [{ delivered_count: 2 }],
+        },
       }),
     } as unknown as Awaited<ReturnType<typeof requirePlatformAdmin>>);
 
@@ -104,15 +113,24 @@ describe('GET /api/admin/colleges', () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      colleges: { id: string; whatsapp: { connected: boolean; phoneNumberIdTail: string; displayPhoneNumber: string | null } | null }[];
+      colleges: {
+        id: string;
+        totalDelivered: number;
+        totalConsumed: number;
+        whatsapp: { connected: boolean; phoneNumberIdTail: string; displayPhoneNumber: string | null } | null;
+      }[];
     };
 
     expect(body.colleges).toHaveLength(2);
+    expect(body.colleges[0].totalDelivered).toBe(15);
+    expect(body.colleges[0].totalConsumed).toBe(67.5);
     expect(body.colleges[0].whatsapp).toEqual({
       connected: true,
       phoneNumberIdTail: '8777',
       displayPhoneNumber: '+92 300 1234567',
     });
+    expect(body.colleges[1].totalDelivered).toBe(2);
+    expect(body.colleges[1].totalConsumed).toBe(9);
     expect(body.colleges[1].whatsapp).toEqual({
       connected: true,
       phoneNumberIdTail: '2333',
