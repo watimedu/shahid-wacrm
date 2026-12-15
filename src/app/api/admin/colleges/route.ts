@@ -84,6 +84,14 @@ async function countFor(admin: SupabaseClient, table: string, accountId: string)
   return count ?? 0;
 }
 
+async function totalDeliveredFor(admin: SupabaseClient, accountId: string): Promise<number> {
+  const { data } = await admin
+    .from("broadcasts")
+    .select("delivered_count")
+    .eq("account_id", accountId);
+  return (data ?? []).reduce((sum, row) => sum + Number(row.delivered_count ?? 0), 0);
+}
+
 export async function GET() {
   try {
     const { admin } = await requirePlatformAdmin();
@@ -111,13 +119,14 @@ export async function GET() {
         const owner = profiles.find((p) => p.user_id === a.owner_user_id);
         const wa = (waRes.data ?? []).find((w) => w.account_id === a.id);
         const waConnected = wa?.status === "connected";
-        const [contacts, broadcasts, quota, displayPhoneNumber] = await Promise.all([
+        const [contacts, broadcasts, quota, displayPhoneNumber, totalDelivered] = await Promise.all([
           countFor(admin, "contacts", a.id),
           countFor(admin, "broadcasts", a.id),
           getWhatsAppDailyUsage(admin, a.id).catch(() => null),
           waConnected && wa.phone_number_id
             ? resolveDisplayPhoneNumber(String(wa.phone_number_id), wa.access_token)
             : Promise.resolve(null),
+          totalDeliveredFor(admin, a.id),
         ]);
         const rate = a.broadcast_rate_pkr;
         return {
@@ -131,6 +140,8 @@ export async function GET() {
           members: profiles.filter((p) => p.account_id === a.id).length,
           contacts,
           broadcasts,
+          totalDelivered,
+          totalConsumed: totalDelivered * 4.5,
           whatsapp: wa
             ? {
                 connected: waConnected,

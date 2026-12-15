@@ -31,6 +31,8 @@ interface CollegeSummary extends CollegeRef {
   members: number;
   contacts: number;
   broadcasts: number;
+  totalDelivered: number;
+  totalConsumed: number;
   whatsapp: { connected: boolean } | null;
 }
 
@@ -115,6 +117,14 @@ export default function AdminPage() {
   );
   const broadcasts = colleges.reduce(
     (total, college) => total + (college.broadcasts || 0),
+    0
+  );
+  const totalConsumed = colleges.reduce(
+    (total, college) => total + (college.totalConsumed || 0),
+    0
+  );
+  const totalConsumed = colleges.reduce(
+    (total, college) => total + (college.totalConsumed || 0),
     0
   );
 
