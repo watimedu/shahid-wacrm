@@ -10,6 +10,7 @@ import {
   Radio,
   ShieldCheck,
   Users,
+  Wallet,
 } from 'lucide-react';
 
 import {
