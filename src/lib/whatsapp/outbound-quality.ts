@@ -1,11 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { MessageTemplate } from '@/types';
-import { getPhoneNumberQuality } from './meta-api';
-import { parseQualityRating, type QualityRating } from './phone-health';
 
-const QUALITY_TTL_MS = 60_000;
-const MAX_CACHED_SENDERS = 256;
-const cachedRatings = new Map<string, { expiresAt: number; result: Promise<QualityRating> }>();
 const unavailableTemplateStatuses = new Set(['PAUSED', 'DISABLED', 'REJECTED', 'PENDING_DELETION']);
 
 export type QualityHold = 'phone_quality' | 'phone_unverified' | 'template_quality' | 'template_unavailable';
@@ -22,35 +16,20 @@ export function requiresOutreachConsent(template: Pick<MessageTemplate, 'categor
   return template?.category !== 'Utility' && template?.category !== 'Authentication';
 }
 
-async function readSenderQuality(phoneNumberId: string, accessToken: string): Promise<QualityRating> {
-  // Share an in-flight lookup and isolate the cache across numbers and token rotations.
-  const key = `${phoneNumberId}:${createHash('sha256').update(accessToken).digest('hex')}`;
-  const now = Date.now();
-  const cached = cachedRatings.get(key);
-  if (cached && cached.expiresAt > now) return cached.result;
-
-  cachedRatings.delete(key);
-  const oldest = cachedRatings.keys().next().value;
-  if (cachedRatings.size >= MAX_CACHED_SENDERS && oldest !== undefined) cachedRatings.delete(oldest);
-  const result = getPhoneNumberQuality({ phoneNumberId, accessToken })
-    .then((value) => parseQualityRating(typeof value === 'string' ? value : null))
-    .catch((): QualityRating => 'UNKNOWN');
-  cachedRatings.set(key, { expiresAt: now + QUALITY_TTL_MS, result });
-  return result;
-}
-
-/** Bulk sends and marketing require a recent Green rating on the actual sending number. */
+/**
+ * Only stop a send when Meta says the template itself is unavailable.
+ *
+ * Sender and template quality ratings remain visible for monitoring, but a
+ * Yellow/Red/Unknown rating no longer pauses inbox messages, broadcasts,
+ * automations, or flows. Meta still owns the final delivery decision.
+ */
 export async function getOutboundQualityHold(
-  phoneNumberId: string,
-  accessToken: string,
+  _phoneNumberId: string,
+  _accessToken: string,
   template: Pick<MessageTemplate, 'category' | 'quality_score' | 'status'> | null,
-  bulk = false,
+  _bulk?: boolean,
 ): Promise<QualityHold | null> {
+  void _bulk;
   if (template?.status && unavailableTemplateStatuses.has(template.status)) return 'template_unavailable';
-  if (template?.quality_score === 'YELLOW' || template?.quality_score === 'RED') return 'template_quality';
-  if (!bulk && !requiresOutreachConsent(template)) return null;
-
-  const rating = await readSenderQuality(phoneNumberId, accessToken);
-  if (rating === 'GREEN') return null;
-  return rating === 'UNKNOWN' ? 'phone_unverified' : 'phone_quality';
+  return null;
 }
