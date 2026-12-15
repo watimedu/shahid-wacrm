@@ -113,9 +113,11 @@ export default function AdminPage() {
     0
   );
   const broadcasts = colleges.reduce(
-    (total, college) => total + college.broadcasts,
+    (total, college) => total + (college.broadcasts || 0),
     0
   );
+
+  const totalCost = (broadcasts * 0.05).toFixed(2);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-8">
@@ -164,6 +166,15 @@ export default function AdminPage() {
           value={broadcasts}
           detail={t('metricCampaignsDetail')}
           icon={Megaphone}
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          label="Total Consumption (PKR)"
+          value={Number(totalCost)}
+          detail="Estimated total cost (0.05/msg)"
+          icon={Wallet}
         />
       </div>
 
