@@ -123,10 +123,6 @@ export default function AdminPage() {
     (total, college) => total + (college.totalConsumed || 0),
     0
   );
-  const totalConsumed = colleges.reduce(
-    (total, college) => total + (college.totalConsumed || 0),
-    0
-  );
 
   const totalCost = (broadcasts * 0.05).toFixed(2);
 
