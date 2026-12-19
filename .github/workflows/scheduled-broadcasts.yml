@@ -1,8 +1,6 @@
 name: Scheduled broadcasts
 
 on:
-  push:
-    branches: [main]
   schedule:
     # Recovery safety net every 3 hours in case both active and standby runs are cancelled.
     - cron: '17 */3 * * *'
