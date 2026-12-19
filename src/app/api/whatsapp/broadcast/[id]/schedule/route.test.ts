@@ -162,4 +162,24 @@ describe('POST /api/whatsapp/broadcast/[id]/queue with a send time', () => {
     expect(h.tables.broadcasts[0].status).toBe('sending');
     expect(h.afterFns).toHaveLength(1);
   });
+
+  it('auto-schedules to next 08:00 PKT when account sets broadcast_daily_start_time', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-19T16:55:00.000Z')); // 21:55 PKT
+      h.tables.accounts = [{ id: 'acc-1', status: 'active', sending_paused: false, broadcast_daily_start_time: '08:00' }];
+      const res = await queuePOST(new Request('http://x', { method: 'POST' }), {
+        params: Promise.resolve({ id: 'b1' }),
+      }) as unknown as Awaited<Res>;
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ scheduled: true, scheduledAt: '2026-12-20T03:00:00.000Z' });
+      expect(h.tables.broadcasts[0]).toMatchObject({
+        status: 'scheduled',
+        scheduled_at: '2026-12-20T03:00:00.000Z',
+      });
+      expect(h.afterFns).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

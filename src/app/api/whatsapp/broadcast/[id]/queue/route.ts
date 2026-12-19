@@ -22,6 +22,7 @@ import { supabaseServiceRole } from '@/lib/supabase/admin';
 import {
   ACCOUNT_SENDING_PAUSED_MESSAGE,
   getAccountSendingControl,
+  nextDailyStartIso,
 } from '@/lib/whatsapp/account-sending-control';
 import { isSendingPaused } from '@/lib/whatsapp/broadcast-queue';
 import { startQueuePass } from '@/lib/whatsapp/start-broadcast-queue';
@@ -78,6 +79,23 @@ export async function POST(
         { error: accountControl.reason ?? ACCOUNT_SENDING_PAUSED_MESSAGE },
         { status: 409 },
       );
+    }
+
+    if (
+      accountControl.broadcastDailyStartTime &&
+      broadcast.status !== 'sending' &&
+      broadcast.status !== 'scheduled'
+    ) {
+      const scheduledAt = nextDailyStartIso(accountControl.broadcastDailyStartTime);
+      const { data: scheduled, error: schedErr } = await supabase
+        .from('broadcasts')
+        .update({ status: 'scheduled', scheduled_at: scheduledAt, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('status', broadcast.status)
+        .select('id');
+      if (schedErr) return NextResponse.json({ error: 'Could not schedule broadcast' }, { status: 500 });
+      if (!scheduled?.length) return NextResponse.json({ error: 'Broadcast status changed' }, { status: 409 });
+      return NextResponse.json({ scheduled: true, scheduledAt }, { status: 202 });
     }
 
     if (broadcast.status !== 'sending' && broadcast.status !== 'scheduled') {

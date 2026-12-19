@@ -9,6 +9,10 @@ import {
 } from '@/lib/rate-limit';
 import { supabaseServiceRole } from '@/lib/supabase/admin';
 import {
+  getAccountSendingControl,
+  nextDailyStartIso,
+} from '@/lib/whatsapp/account-sending-control';
+import {
   BroadcastError,
   createBroadcast,
   MAX_RECIPIENTS,
@@ -106,21 +110,28 @@ export async function POST(request: Request) {
     if (!unique.size) return badRequest('No valid recipient numbers');
 
     const admin = supabaseServiceRole();
+    let effectiveScheduledAt = scheduledAt;
+    if (!effectiveScheduledAt) {
+      const accountControl = await getAccountSendingControl(admin, accountId);
+      if (accountControl.broadcastDailyStartTime) {
+        effectiveScheduledAt = nextDailyStartIso(accountControl.broadcastDailyStartTime);
+      }
+    }
     const campaign = await createBroadcast(admin, accountId, userId, {
       name: typeof body.name === 'string' ? body.name.trim() : undefined,
       templateName,
       templateLanguage:
         typeof body.languageCode === 'string' ? body.languageCode : 'en',
       recipients: Array.from(unique, ([to, params]) => ({ to, params })),
-      scheduledAt,
+      scheduledAt: effectiveScheduledAt,
     });
-    if (!scheduledAt) after(() => startQueuePass(admin, campaign.broadcastId));
+    if (!effectiveScheduledAt) after(() => startQueuePass(admin, campaign.broadcastId));
 
     return NextResponse.json(
       {
         success: true,
         broadcastId: campaign.broadcastId,
-        scheduledAt,
+        scheduledAt: effectiveScheduledAt,
         stats: {
           totalSubmitted: source.length,
           validUniqueQueued: campaign.planned.length,

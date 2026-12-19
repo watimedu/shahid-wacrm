@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   requireRole: vi.fn(),
   createBroadcast: vi.fn(),
   queueExistingBroadcast: vi.fn(),
+  supabaseServiceRole: vi.fn(() => ({ service: true })),
 }));
 
 vi.mock('next/server', async (importOriginal) => ({
@@ -16,7 +17,7 @@ vi.mock('@/lib/auth/account', async (importOriginal) => ({
   requireRole: mocks.requireRole,
 }));
 vi.mock('@/lib/supabase/admin', () => ({
-  supabaseServiceRole: () => ({ service: true }),
+  supabaseServiceRole: mocks.supabaseServiceRole,
 }));
 vi.mock('@/lib/whatsapp/broadcast-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-core')>()),
@@ -102,6 +103,43 @@ describe('enqueue campaign', () => {
     });
     expect(response.status).toBe(401);
     expect(mocks.createBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('auto-schedules immediate uploads to next 08:00 PKT for accounts with broadcast_daily_start_time', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-19T16:55:00.000Z')); // 21:55 PKT
+      const fakeDb = {
+        from: () => {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            maybeSingle: async () => ({
+              data: { status: 'active', sending_paused: false, broadcast_daily_start_time: '08:00' },
+              error: null,
+            }),
+          };
+          return chain;
+        },
+      };
+      mocks.supabaseServiceRole.mockReturnValueOnce(fakeDb as unknown as { service: boolean });
+      mocks.after.mockClear();
+
+      const response = await enqueue({
+        templateName: 'admissions',
+        recipients: ['03001234567'],
+      });
+      expect(response.status).toBe(202);
+      expect(mocks.createBroadcast).toHaveBeenLastCalledWith(
+        fakeDb,
+        'college-a',
+        'agent-a',
+        expect.objectContaining({ scheduledAt: '2026-12-20T03:00:00.000Z' }),
+      );
+      expect(mocks.after).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('hands an existing wizard campaign to the authenticated queue handler', async () => {

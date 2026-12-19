@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
   getAccountSendingControl,
+  nextDailyStartIso,
   pickRandomDelayMs,
 } from './account-sending-control';
 
@@ -27,6 +28,7 @@ describe('getAccountSendingControl', () => {
       dailyMessageCap: null,
       delayMinSeconds: null,
       delayMaxSeconds: null,
+      broadcastDailyStartTime: null,
     });
     await expect(
       getAccountSendingControl(
@@ -37,6 +39,7 @@ describe('getAccountSendingControl', () => {
           daily_message_cap: 200,
           message_delay_min_seconds: 30,
           message_delay_max_seconds: 60,
+          broadcast_daily_start_time: '08:00',
         }),
         'a-1',
       ),
@@ -46,7 +49,21 @@ describe('getAccountSendingControl', () => {
       dailyMessageCap: 200,
       delayMinSeconds: 30,
       delayMaxSeconds: 60,
+      broadcastDailyStartTime: '08:00',
     });
+  });
+
+  it('ignores invalid broadcast_daily_start_time values', async () => {
+    await expect(
+      getAccountSendingControl(
+        mockDb({
+          status: 'active',
+          sending_paused: false,
+          broadcast_daily_start_time: '25:99',
+        }),
+        'a-1',
+      ),
+    ).resolves.toMatchObject({ broadcastDailyStartTime: null });
   });
 
   it('marks sending paused when sending_paused is true or account is inactive', async () => {
@@ -61,6 +78,7 @@ describe('getAccountSendingControl', () => {
       dailyMessageCap: 100,
       delayMinSeconds: null,
       delayMaxSeconds: null,
+      broadcastDailyStartTime: null,
     });
 
     await expect(
@@ -74,7 +92,32 @@ describe('getAccountSendingControl', () => {
       dailyMessageCap: null,
       delayMinSeconds: null,
       delayMaxSeconds: null,
+      broadcastDailyStartTime: null,
     });
+  });
+});
+
+describe('nextDailyStartIso', () => {
+  it('returns tomorrow 08:00 PKT when called at 21:55 PKT', () => {
+    const nowMs = Date.parse('2026-12-19T16:55:00.000Z'); // 21:55 PKT
+    expect(nextDailyStartIso('08:00', nowMs)).toBe('2026-12-20T03:00:00.000Z');
+  });
+
+  it('returns same-day 08:00 PKT when called before 08:00 PKT', () => {
+    const nowMs = Date.parse('2026-12-19T22:00:00.000Z'); // 2026-12-20 03:00 PKT
+    expect(nextDailyStartIso('08:00', nowMs)).toBe('2026-12-20T03:00:00.000Z');
+
+    const fiveMinBefore = Date.parse('2026-12-20T02:55:00.000Z'); // 2026-12-20 07:55 PKT
+    expect(nextDailyStartIso('08:00', fiveMinBefore)).toBe('2026-12-20T03:00:00.000Z');
+  });
+
+  it('returns next-day 08:00 PKT when called at or after 08:00 PKT', () => {
+    const exact = Date.parse('2026-12-20T03:00:00.000Z'); // 2026-12-20 08:00 PKT
+    expect(nextDailyStartIso('08:00', exact)).toBe('2026-12-21T03:00:00.000Z');
+  });
+
+  it('throws on invalid HH:MM input', () => {
+    expect(() => nextDailyStartIso('8:00')).toThrow();
   });
 });
 

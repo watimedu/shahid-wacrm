@@ -30,6 +30,10 @@ export const maxDuration = 60;
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
 import {
+  getAccountSendingControl,
+  nextDailyStartIso,
+} from '@/lib/whatsapp/account-sending-control';
+import {
   createBroadcast,
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
@@ -53,6 +57,11 @@ export async function POST(request: Request) {
 
     const auditUserId = await resolveAuditUserId(ctx.supabase, ctx.accountId);
 
+    const accountControl = await getAccountSendingControl(ctx.supabase, ctx.accountId);
+    const scheduledAt = accountControl.broadcastDailyStartTime
+      ? nextDailyStartIso(accountControl.broadcastDailyStartTime)
+      : undefined;
+
     const plan = await createBroadcast(ctx.supabase, ctx.accountId, auditUserId, {
       name: typeof body.name === 'string' ? body.name : null,
       templateName,
@@ -64,17 +73,19 @@ export async function POST(request: Request) {
         to: typeof r?.to === 'string' ? r.to : '',
         params: Array.isArray(r?.params) ? r.params : undefined,
       })),
+      ...(scheduledAt ? { scheduledAt } : {}),
     });
 
-    // Fan out after the response is sent. Uses the same service-role
-    // client — no request-scoped auth needed for the Meta calls or
-    // the account-scoped row updates.
-    after(() => startQueuePass(ctx.supabase, plan.broadcastId));
+    // Fan out after the response is sent when no daily start window applies.
+    if (!scheduledAt) {
+      after(() => startQueuePass(ctx.supabase, plan.broadcastId));
+    }
 
     return ok(
       {
         broadcast_id: plan.broadcastId,
-        status: 'sending',
+        status: scheduledAt ? 'scheduled' : 'sending',
+        ...(scheduledAt ? { scheduled_at: scheduledAt } : {}),
         total_recipients: plan.planned.length,
         accepted: plan.planned.length,
         rejected: plan.rejected,
