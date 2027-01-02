@@ -55,9 +55,12 @@ jobs:
           longest_failure_streak=0
           started=$SECONDS
           tick=0
+          sleep_file="${RUNNER_TEMP:-/tmp}/broadcast-sleep-seconds"
+          export BROADCAST_SLEEP_FILE="${sleep_file}"
           while (( SECONDS - started < 7200 )); do
             tick=$((tick + 1))
-            next_tick=$((SECONDS + 60))
+            tick_start=$SECONDS
+            rm -f "${sleep_file}"
             if .github/scripts/run-broadcast-worker.sh; then
               if (( consecutive_failures > 0 )); then
                 echo "Worker recovered after ${consecutive_failures} failed tick(s)."
@@ -70,7 +73,18 @@ jobs:
               fi
               echo "::warning::Worker tick ${tick} failed. The scheduler will retry on the next tick."
             fi
+
+            sleep_seconds=60
+            if [[ -f "${sleep_file}" ]]; then
+              read -r candidate < "${sleep_file}" || true
+              if [[ "${candidate}" =~ ^[0-9]+$ ]] && (( candidate >= 60 && candidate <= 300 )); then
+                sleep_seconds="${candidate}"
+              fi
+            fi
+
+            next_tick=$((tick_start + sleep_seconds))
             if (( SECONDS < next_tick )); then
+              echo "Next worker tick in $((next_tick - SECONDS))s (interval=${sleep_seconds}s)."
               sleep "$((next_tick - SECONDS))"
             fi
           done
