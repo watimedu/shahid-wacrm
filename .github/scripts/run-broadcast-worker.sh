@@ -20,8 +20,14 @@ IFS=$' \t\r\n,' read -r -a worker_urls <<< "${RAW_URLS}"
 
 failed=0
 any_active=0
-min_wait_sec=300
 now_epoch="$(date -u +%s)"
+pkt_hour=$((10#$(TZ='Asia/Karachi' date +%H)))
+if (( pkt_hour >= 7 && pkt_hour < 20 )); then
+  idle_cap=300
+else
+  idle_cap=1800
+fi
+min_wait_sec="${idle_cap}"
 
 for url in "${worker_urls[@]}"; do
   [[ -z "${url}" ]] && continue
@@ -71,8 +77,8 @@ if [[ -n "${BROADCAST_SLEEP_FILE:-}" ]]; then
   else
     if (( min_wait_sec < 60 )); then
       min_wait_sec=60
-    elif (( min_wait_sec > 300 )); then
-      min_wait_sec=300
+    elif (( min_wait_sec > idle_cap )); then
+      min_wait_sec="${idle_cap}"
     fi
     echo "${min_wait_sec}" > "${BROADCAST_SLEEP_FILE}"
   fi

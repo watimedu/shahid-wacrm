@@ -77,15 +77,24 @@ jobs:
             sleep_seconds=60
             if [[ -f "${sleep_file}" ]]; then
               read -r candidate < "${sleep_file}" || true
-              if [[ "${candidate}" =~ ^[0-9]+$ ]] && (( candidate >= 60 && candidate <= 300 )); then
+              if [[ "${candidate}" =~ ^[0-9]+$ ]] && (( candidate >= 60 && candidate <= 1800 )); then
                 sleep_seconds="${candidate}"
               fi
             fi
 
+            remaining=$((7200 - (SECONDS - started)))
+            if (( remaining <= 0 )); then
+              break
+            fi
+
             next_tick=$((tick_start + sleep_seconds))
-            if (( SECONDS < next_tick )); then
-              echo "Next worker tick in $((next_tick - SECONDS))s (interval=${sleep_seconds}s)."
-              sleep "$((next_tick - SECONDS))"
+            wait_sec=$((next_tick - SECONDS))
+            if (( wait_sec > remaining )); then
+              wait_sec="${remaining}"
+            fi
+            if (( wait_sec > 0 )); then
+              echo "Next worker tick in ${wait_sec}s (interval=${sleep_seconds}s)."
+              sleep "${wait_sec}"
             fi
           done
 
